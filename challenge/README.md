@@ -100,7 +100,9 @@ All eight pass. [`results.md`](results.md) has the measured times and distances,
 |---|---|---|
 | ![Arm running](media/01_running_safe.png) | ![Arm stopped](media/02_halted_intrusion.png) | ![Arm running again](media/03_after_human_handoff.png) |
 
-> These three images come from an earlier standalone run, so the distances printed on them (1.32, 0.36 and 1.36 m) do not match the logs. `render_frames.py` now renders directly from rows of `person_intrusion.csv` and prints the log tick on each frame. The images will be replaced once the human model is in place.
+> All three keyframes are rendered directly from rows of [`person_intrusion.csv`](logs/person_intrusion.csv) (with the log tick printed on each frame), showing the Menagerie UR5e on a 0.85 m pedestal and the MIT-licensed `Delivery_Male_01` avatar placed at the logged radial distance.
+>
+> Human model: Microsoft Rocketbox Avatar Library (Delivery_Male_01), MIT License, Copyright (c) 2020 Microsoft — see [`LICENSE_ROCKETBOX_MIT.md`](assets/person/LICENSE_ROCKETBOX_MIT.md) and [`SOURCE.md`](assets/person/SOURCE.md).
 
 ---
 
@@ -122,9 +124,11 @@ PYTHON_BIN=.venv/bin/python ./tools/setup_env.sh    # dependencies + MuJoCo Mena
 - `--check` reruns every scenario and compares the logs and `results.md` byte for byte with the committed ones. Floating-point results can differ on another CPU or library version. If they do, the scenarios should still print `PASS`, and `--all` writes fresh logs. The committed logs used MuJoCo 4.2.0, Pinocchio 4.1.0 and NumPy 2.5.5 on x86-64.
 - The tests include one regression test for each defect found while reviewing the first version of the gate.
 
-To render the keyframes from the log with your own human model:
+To regenerate the keyframes from the log using the bundled `Delivery_Male_01` avatar (or a custom single-mesh human):
 
 ```bash
+MUJOCO_GL=egl .venv/bin/python challenge/render_frames.py
+# Or with a custom external mesh:
 MUJOCO_GL=egl .venv/bin/python challenge/render_frames.py --person-mesh human.obj --person-up y
 ```
 

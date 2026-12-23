@@ -1,0 +1,7 @@
+newmtl m112_body
+Kd 1.0 1.0 1.0
+map_Kd person_body.png
+
+newmtl m112_head
+Kd 1.0 1.0 1.0
+map_Kd person_head.png

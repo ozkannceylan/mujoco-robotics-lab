@@ -4,16 +4,21 @@ Nothing is simulated here. Joint pose, person distance, state and every banner v
 come from one row of ``challenge/logs/person_intrusion.csv``, so a frame cannot
 disagree with the log. Tick and time are printed on the frame for cross-checking.
 
-The person is an external mesh (OBJ, STL or MSH), scaled to a real height, stood on
-the floor, and placed so that its nearest vertex is exactly at the logged distance:
+The person can be either a single external mesh (OBJ, STL or MSH) or the bundled
+multi-part Microsoft Rocketbox ``Delivery_Male_01`` avatar under
+``challenge/assets/person/``, scaled to a real height, stood on the floor, and placed
+so that its nearest vertex is exactly at the logged distance:
 
+    MUJOCO_GL=egl .venv/bin/python challenge/render_frames.py
+    MUJOCO_GL=egl .venv/bin/python challenge/render_frames.py --bundled-person
     MUJOCO_GL=egl .venv/bin/python challenge/render_frames.py \\
         --person-mesh /path/to/human.obj --person-up y --person-yaw-deg 180
 
-Without a mesh the script only writes previews, to a directory other than
-``challenge/media``, with a floor marker at the logged distance and no figure:
+With ``--no-person`` (or when no mesh is available) the script only writes previews,
+to a directory other than ``challenge/media``, with a floor marker at the logged
+distance and no figure:
 
-    MUJOCO_GL=egl .venv/bin/python challenge/render_frames.py --out-dir /tmp/preview
+    MUJOCO_GL=egl .venv/bin/python challenge/render_frames.py --no-person --out-dir /tmp/preview
 """
 
 from __future__ import annotations
@@ -57,30 +62,53 @@ from challenge.safety_gate import (  # noqa: E402
 
 MEDIA_DIR = Path(__file__).resolve().parent / "media"
 LOG_PATH = LOGS_DIR / "person_intrusion.csv"
+BUNDLED_PERSON_DIR = Path(__file__).resolve().parent / "assets" / "person"
+BUNDLED_PERSON_HEIGHT_M = 1.814
+
+PED_H = 0.85
+PLATE_DROP = 0.285  # table bottom was at 0.285 m; shift rests it flush on PED_H
 
 FRAME_WIDTH = 1280
 FRAME_HEIGHT = 720
 BANNER_HEIGHT = 106
 SCENE_HEIGHT = FRAME_HEIGHT - BANNER_HEIGHT
 
-# The person approaches along +y; the arm pans through that direction.
-APPROACH = np.array([0.0, 1.0])
-CAMERA = {"lookat": (0.10, 0.85, 0.72), "distance": 2.70, "azimuth": 38.0, "elevation": -13.0}
+# The person approaches along +y; the arm pans across that direction.
+APPROACH = np.array([0.0, 1.0], dtype=float)
+CAMERA = {"lookat": (0.12, 1.15, 0.80), "distance": 4.65, "azimuth": 26.0, "elevation": -16.5}
 
 GREEN = (28, 148, 68)
 RED = (200, 38, 38)
 
 
 @dataclass(frozen=True)
-class PersonMesh:
-    """External human mesh and how to stand it up in the scene."""
+class PersonPart:
+    """One mesh and optional texture belonging to a multi-part human model."""
 
     path: Path
+    texture: Path | None = None
+    rgba: tuple[float, float, float, float] = (0.80, 0.78, 0.74, 1.0)
+
+
+@dataclass(frozen=True)
+class PersonMesh:
+    """External human mesh (single-part or multi-part) and how to stand it up."""
+
+    path: Path | None = None
     height_m: float = 1.75
     up_axis: str = "z"
     yaw_deg: float = 0.0
     texture: Path | None = None
     rgba: tuple[float, float, float, float] = (0.80, 0.78, 0.74, 1.0)
+    parts: tuple[PersonPart, ...] = ()
+
+    def resolved_parts(self) -> tuple[PersonPart, ...]:
+        """Return the mesh parts for this person model."""
+        if self.parts:
+            return self.parts
+        if self.path is None:
+            raise ValueError("PersonMesh requires either path or parts")
+        return (PersonPart(path=self.path, texture=self.texture, rgba=self.rgba),)
 
     def quat(self) -> np.ndarray:
         """Return the rotation from mesh axes to an upright, yawed person."""
@@ -110,45 +138,112 @@ class KeyFrame:
 # Person placement
 # ---------------------------------------------------------------------------
 
-def _add_mesh_geom(spec: mujoco.MjSpec, body, person: PersonMesh, scale: float):
-    """Attach the person mesh to ``body`` as a visual-only geom."""
-    mesh = spec.add_mesh()
-    mesh.name = "person_mesh"
-    mesh.file = str(person.path.resolve())
-    mesh.scale = [scale] * 3
-    # Scanned humans are rarely watertight; shell inertia does not need a volume.
-    mesh.inertia = mujoco.mjtMeshInertia.mjMESH_INERTIA_SHELL
-    geom = body.add_geom()
-    geom.name = "person"
-    geom.type = mujoco.mjtGeom.mjGEOM_MESH
-    geom.meshname = "person_mesh"
-    geom.quat = person.quat()
-    geom.contype = 0
-    geom.conaffinity = 0
-    if person.texture is None:
-        geom.rgba = list(person.rgba)
-    else:
-        texture = spec.add_texture()
-        texture.name = "person_texture"
-        texture.type = mujoco.mjtTexture.mjTEXTURE_2D
-        texture.file = str(person.texture.resolve())
-        material = spec.add_material()
-        material.name = "person_material"
-        textures = list(material.textures)
-        textures[mujoco.mjtTextureRole.mjTEXROLE_RGB] = "person_texture"
-        material.textures = textures
-        geom.material = "person_material"
-    return geom
+def _bundled_person_parts() -> tuple[PersonPart, ...]:
+    """Return the body and head parts for the bundled Rocketbox avatar."""
+    return tuple(
+        PersonPart(
+            path=BUNDLED_PERSON_DIR / f"person_{suffix}.obj",
+            texture=BUNDLED_PERSON_DIR / f"person_{suffix}.png",
+        )
+        for suffix in ("body", "head")
+    )
+
+
+def bundled_person_available() -> bool:
+    """Return True if all bundled Rocketbox avatar files are present."""
+    return all(
+        part.path.is_file() and (part.texture is None or part.texture.is_file())
+        for part in _bundled_person_parts()
+    )
+
+
+def _facing_robot_yaw_deg() -> float:
+    """Return yaw (deg) turning a mesh that faces -Y in its own frame toward the robot."""
+    return math.degrees(math.atan2(-float(APPROACH[0]), float(APPROACH[1])))
+
+
+def load_bundled_person(
+    height_m: float = BUNDLED_PERSON_HEIGHT_M,
+    yaw_deg: float | None = None,
+) -> PersonMesh:
+    """Construct a PersonMesh for the bundled multi-part Delivery_Male_01 avatar."""
+    parts = _bundled_person_parts()
+    missing = [p for part in parts for p in (part.path, part.texture) if p is not None and not p.is_file()]
+    if missing:
+        raise FileNotFoundError(f"Bundled person asset missing: {missing[0]}")
+    return PersonMesh(
+        height_m=height_m,
+        up_axis="z",
+        yaw_deg=_facing_robot_yaw_deg() if yaw_deg is None else yaw_deg,
+        parts=parts,
+    )
+
+
+def _add_mesh_geom(spec: mujoco.MjSpec, body, person: PersonMesh, scale: float) -> list:
+    """Attach all person mesh parts to ``body`` as visual-only geoms."""
+    parts = person.resolved_parts()
+    multi_part = bool(person.parts)
+    geoms = []
+    for idx, part in enumerate(parts):
+        suffix = f"_part_{idx}" if multi_part else ""
+        mesh = spec.add_mesh()
+        mesh.name = f"person_mesh{suffix}"
+        mesh.file = str(part.path.resolve())
+        mesh.scale = [scale] * 3
+        # Scanned/rigged humans are rarely watertight; shell inertia needs no volume.
+        mesh.inertia = mujoco.mjtMeshInertia.mjMESH_INERTIA_SHELL
+
+        geom = body.add_geom()
+        geom.name = f"person{suffix}"
+        geom.type = mujoco.mjtGeom.mjGEOM_MESH
+        geom.meshname = mesh.name
+        geom.quat = person.quat()
+        geom.contype = 0
+        geom.conaffinity = 0
+        if part.texture is None:
+            geom.rgba = list(part.rgba)
+        else:
+            texture = spec.add_texture()
+            texture.name = f"person_texture{suffix}"
+            texture.type = mujoco.mjtTexture.mjTEXTURE_2D
+            texture.file = str(part.texture.resolve())
+            material = spec.add_material()
+            material.name = f"person_material{suffix}"
+            textures = list(material.textures)
+            textures[mujoco.mjtTextureRole.mjTEXROLE_RGB] = texture.name
+            material.textures = textures
+            material.specular = 0.1
+            material.shininess = 0.1
+            geom.material = material.name
+        geoms.append(geom)
+    return geoms
+
+
+def _geom_world_vertices(model: mujoco.MjModel, data: mujoco.MjData, geom_id: int) -> np.ndarray:
+    """Return the world-space vertices of a single mesh geom."""
+    mesh = int(model.geom_dataid[geom_id])
+    start = int(model.mesh_vertadr[mesh])
+    vertices = model.mesh_vert[start : start + int(model.mesh_vertnum[mesh])]
+    return vertices @ data.geom_xmat[geom_id].reshape(3, 3).T + data.geom_xpos[geom_id]
 
 
 def _person_vertices(model: mujoco.MjModel, data: mujoco.MjData) -> np.ndarray:
-    """Return the world positions of the person mesh vertices."""
+    """Return the world positions of the single-mesh ``person`` geom vertices."""
     mujoco.mj_kinematics(model, data)
-    geom = model.geom("person").id
-    mesh = int(model.geom_dataid[geom])
-    start = int(model.mesh_vertadr[mesh])
-    vertices = model.mesh_vert[start : start + int(model.mesh_vertnum[mesh])]
-    return vertices @ data.geom_xmat[geom].reshape(3, 3).T + data.geom_xpos[geom]
+    return _geom_world_vertices(model, data, model.geom("person").id)
+
+
+def _all_person_vertices(model: mujoco.MjModel, data: mujoco.MjData) -> np.ndarray:
+    """Return combined world positions of all person mesh parts."""
+    mujoco.mj_kinematics(model, data)
+    chunks: list[np.ndarray] = []
+    for geom_id in range(model.ngeom):
+        name = mujoco.mj_id2name(model, mujoco.mjtObj.mjOBJ_GEOM, geom_id) or ""
+        if name == "person" or name.startswith("person_part_"):
+            chunks.append(_geom_world_vertices(model, data, geom_id))
+    if not chunks:
+        raise ValueError("Scene has no person mesh geoms")
+    return np.vstack(chunks)
 
 
 def measure_person_mesh(person: PersonMesh) -> tuple[float, np.ndarray]:
@@ -156,10 +251,10 @@ def measure_person_mesh(person: PersonMesh) -> tuple[float, np.ndarray]:
     spec = mujoco.MjSpec()
     _add_mesh_geom(spec, spec.worldbody, person, 1.0)
     model = spec.compile()
-    vertices = _person_vertices(model, mujoco.MjData(model))
+    vertices = _all_person_vertices(model, mujoco.MjData(model))
     height = float(np.ptp(vertices[:, 2]))
     if height <= 0.0:
-        raise ValueError(f"{person.path} has no vertical extent; check --person-up")
+        raise ValueError(f"{person.resolved_parts()[0].path} has no vertical extent; check --person-up")
     scale = person.height_m / height
     return scale, vertices * scale
 
@@ -211,15 +306,48 @@ def _add_floor_ring(spec: mujoco.MjSpec, name: str, radius: float, width: float,
         geom.conaffinity = 0
 
 
+def _add_pedestal(spec: mujoco.MjSpec) -> None:
+    """Add a dark industrial steel pedestal whose top face is flush at z = PED_H."""
+    ped = spec.worldbody.add_body()
+    ped.name = "pedestal"
+    x0, x1, y0, y1 = -0.32, 0.92, -0.56, 0.56
+    cx, cy = 0.5 * (x0 + x1), 0.5 * (y0 + y1)
+    hx, hy = 0.5 * (x1 - x0), 0.5 * (y1 - y0)
+    _add_visual(
+        ped, "pedestal_top", mujoco.mjtGeom.mjGEOM_BOX,
+        (hx, hy, 0.02), (cx, cy, PED_H - 0.02), (0.20, 0.22, 0.25, 1.0),
+    )
+    _add_visual(
+        ped, "pedestal_column", mujoco.mjtGeom.mjGEOM_BOX,
+        (hx - 0.06, hy - 0.06, 0.5 * (PED_H - 0.04)), (cx, cy, 0.5 * (PED_H - 0.04)),
+        (0.13, 0.14, 0.17, 1.0),
+    )
+    _add_visual(
+        ped, "pedestal_foot", mujoco.mjtGeom.mjGEOM_BOX,
+        (hx - 0.02, hy - 0.02, 0.015), (cx, cy, 0.015), (0.10, 0.11, 0.13, 1.0),
+    )
+
+
 def build_visual_scene(
     row: Row, color: tuple[int, int, int], person: PersonMesh | None
 ) -> tuple[mujoco.MjModel, mujoco.MjData]:
-    """Build the scene for one log row: arm pose, zones, separation line, and person."""
+    """Build the scene for one log row: arm on pedestal, zones, separation line, and person."""
     scene_path, _ = resolve_ur5e_scene_path()
     spec = mujoco.MjSpec.from_file(str(scene_path))
     spec.visual.global_.offwidth = FRAME_WIDTH
     spec.visual.global_.offheight = SCENE_HEIGHT
-    spec.visual.map.shadowclip = 3.0  # keep the shadow-map border out of view
+    spec.visual.map.shadowclip = 4.0  # keep the shadow-map border out of view
+
+    for body in list(spec.worldbody.bodies):
+        if body.name == "base":
+            pos = list(body.pos)
+            pos[2] += PED_H
+            body.pos = pos
+        elif body.name in ("target_red", "target_green"):
+            # Old floor-level markers sit at z=0.44 and would float next to the pedestal.
+            spec.delete(body)
+
+    _add_pedestal(spec)
 
     existing = {b.name for b in spec.worldbody.bodies}
     for obs in (TABLE_SPEC, *OBSTACLES):
@@ -227,7 +355,7 @@ def build_visual_scene(
             continue
         body = spec.worldbody.add_body()
         body.name = obs.name
-        body.pos = list(obs.position)
+        body.pos = [obs.position[0], obs.position[1], obs.position[2] + PED_H - PLATE_DROP]
         geom = body.add_geom()
         geom.name = f"{obs.name}_geom"
         geom.type = mujoco.mjtGeom.mjGEOM_BOX
@@ -402,12 +530,25 @@ def render_all_frames(out_dir: Path, person: PersonMesh | None) -> list[Path]:
     masks: list[np.ndarray] = []
     for frame in select_keyframes(_read_csv_rows(LOG_PATH)):
         model, data = build_visual_scene(frame.row, frame.color, person)
+        logged_dist = float(frame.row["person_dist"])
+        dist_msg = f"logged person_dist = {logged_dist:.3f} m"
+        if person is not None:
+            verts = _all_person_vertices(model, data)
+            rendered_dist = float(np.min(np.linalg.norm(verts[:, :2], axis=1))) - TASK_ENVELOPE_R
+            if abs(rendered_dist - logged_dist) > 1e-3:
+                raise RuntimeError(
+                    f"{frame.filename}: rendered person_dist {rendered_dist:.6f} m differs from "
+                    f"CSV person_dist {logged_dist:.6f} m by more than 1e-3"
+                )
+            dist_msg = (
+                f"rendered person_dist = {rendered_dist:.4f} m (CSV {logged_dist:.3f} m)"
+            )
         with mujoco.Renderer(model, height=SCENE_HEIGHT, width=FRAME_WIDTH) as renderer:
             renderer.update_scene(data, camera=cam)
             images.append((out_dir / frame.filename, _overlay_banner(renderer.render(), frame)))
             masks.append(_robot_mask(renderer, model))
         print(
-            f"{frame.filename}: log tick {frame.row['tick']}, "
+            f"{frame.filename}: log tick {frame.row['tick']}, {dist_msg}, "
             f"arm covers {100.0 * masks[-1].mean():.1f}% of the image"
         )
 
@@ -428,23 +569,38 @@ def main() -> int:
     parser.add_argument("--out-dir", type=Path, default=MEDIA_DIR)
     parser.add_argument("--person-mesh", type=Path, help="Human mesh: OBJ, STL or MSH")
     parser.add_argument("--person-texture", type=Path, help="PNG texture; needs UVs in the mesh")
-    parser.add_argument("--person-height", type=float, default=1.75, help="Height in metres")
+    parser.add_argument("--person-height", type=float, default=None, help="Height in metres")
     parser.add_argument("--person-up", choices=("y", "z"), default="z", help="Mesh up axis")
-    parser.add_argument("--person-yaw-deg", type=float, default=0.0, help="Turn about vertical")
+    parser.add_argument("--person-yaw-deg", type=float, default=None, help="Turn about vertical")
+    parser.add_argument(
+        "--bundled-person",
+        action="store_true",
+        help="Use bundled Delivery_Male_01 model under challenge/assets/person",
+    )
+    parser.add_argument(
+        "--no-person",
+        action="store_true",
+        help="Render floor-marker preview without a human model",
+    )
     args = parser.parse_args()
 
-    person = None
-    if args.person_mesh is not None:
-        person = PersonMesh(
-            path=args.person_mesh,
-            height_m=args.person_height,
-            up_axis=args.person_up,
-            yaw_deg=args.person_yaw_deg,
-            texture=args.person_texture,
-        )
+    person: PersonMesh | None = None
     try:
+        if args.person_mesh is not None:
+            person = PersonMesh(
+                path=args.person_mesh,
+                height_m=1.75 if args.person_height is None else args.person_height,
+                up_axis=args.person_up,
+                yaw_deg=0.0 if args.person_yaw_deg is None else args.person_yaw_deg,
+                texture=args.person_texture,
+            )
+        elif not args.no_person and (args.bundled_person or bundled_person_available()):
+            person = load_bundled_person(
+                height_m=BUNDLED_PERSON_HEIGHT_M if args.person_height is None else args.person_height,
+                yaw_deg=args.person_yaw_deg,
+            )
         render_all_frames(args.out_dir, person)
-    except (RuntimeError, ValueError) as exc:
+    except (FileNotFoundError, RuntimeError, ValueError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
     return 0
