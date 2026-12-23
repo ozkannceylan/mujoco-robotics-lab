@@ -152,6 +152,20 @@ log(event.to_dict())           # state, reasons, distances, permissions
 
 ---
 
+## Optional PLC / TwinSAFE Layer (`challenge/plc/`)
+
+[`challenge/plc/`](plc/README.md) provides a TwinCAT-style IEC 61131-3 Structured Text (`ST`) behavioral stand-in (`GVL_IO.st`, `FB_ESTOP1.st`, `FB_SpeedAndSensorMonitor.st`, `MAIN.st`), an executable Python ST interpreter (`st_interpreter.py`), a tick-by-tick parity runner (`parity_runner.py`), an optional `pyads` ADS bridge (`ads_bridge.py`), and a TE9000 / EL6910 safety application specification ([`SAFETY-APP.md`](plc/safety/SAFETY-APP.md)).
+
+- **Verified here:**
+  - The ST interpreter parses and executes the real `.st` files across all 15,522 ticks of the 8 committed MuJoCo replay scenarios (0 mismatches, after verifying SHA-256 byte identity against `logs/*.csv`), 8 dedicated fault/edge tests (`S1`-`S8`), ST mutation tests, and mocked `pyads` ADS contract tests.
+  - All 4 `.st` files pass `ironplcc check --dialect twincat`, `strucpp` ST-to-C++ compilation, and `st_review.py` with 0 high-severity findings.
+- **Honest scope and not-verified boundaries:**
+  - **Non-safety-rated stand-in only:** Per IEC 61131-3 / TwinSAFE practice, standard PLC code never fulfills a safety function. No PL, Category, SIL, or PFH claim is made; on a real cell, the certified TwinSAFE application on the EL6910 owns the safety decision and the standard PLC only observes and reacts.
+  - **MuJoCo/Pinocchio geometry stays in Python:** Obstacle clearance, self-collision, and joint-limit look-ahead are passed into ST via explicit `bKinHazard` / `bKinWarning` inputs.
+  - **Not executed on Beckhoff tools/hardware:** Beckhoff TE9100 TwinSAFE Logic Simulator remains *"product announcement | estimated market release on request"* (Dec 2026); no TwinCAT XAE build, no `.splc` Safety Editor project, no live ADS runtime run, and no real EL6910 / FSoE hardware test was executed here.
+
+---
+
 ## 5. Limitations
 
 - **Simulation only.** Motors are ideal, and stopping times are not measurements of a real arm.
