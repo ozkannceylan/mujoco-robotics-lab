@@ -1,0 +1,6 @@
+build/
+*.cpp
+!plc_server.cpp
+*.hpp
+*.o
+plc_runtime
