@@ -708,6 +708,36 @@ def test_floor_is_monitored() -> None:
     assert monitor.min_clearance(reaching_down) < 0.0
 
 
+def test_floor_check_covers_the_upper_arm_through_the_elbow() -> None:
+    # The upper arm is left out of the floor pairs. That is only safe if the elbow end
+    # of the forearm is always at least as low whenever the upper arm nears the floor.
+    # Both heights depend on shoulder_lift alone, so this sweep covers every pose.
+    monitor = ObstacleMonitor()
+    model, data = monitor._mj_model, monitor._mj_data
+    floor = monitor._floor_geoms[0]
+    upper_arm = [
+        g for g in monitor._robot_geoms if model.body(model.geom_bodyid[g]).name == "upper_arm_link"
+    ]
+    assert upper_arm
+
+    def lowest(geoms: list[int]) -> float:
+        return min(mujoco.mj_geomDistance(model, data, g, floor, 10.0, None) for g in geoms)
+
+    near_floor = 0
+    for shoulder_lift in np.linspace(-np.pi, np.pi, 3601):
+        data.qpos[:NUM_JOINTS] = Q_HOME
+        data.qpos[1] = shoulder_lift
+        mujoco.mj_kinematics(model, data)
+        upper_clearance = lowest(upper_arm)
+        if upper_clearance < SafetyConfig().warn_obstacle_clearance:
+            near_floor += 1
+            # Elbow-only reading: other forearm and wrist geoms can only lower it.
+            elbow = [g for g in monitor._floor_robot_geoms
+                     if model.body(model.geom_bodyid[g]).name == "forearm_link"]
+            assert lowest(elbow[:1]) <= upper_clearance
+    assert near_floor > 0
+
+
 # ---------------------------------------------------------------------------
 # Look-ahead, configuration & interface consistency
 # ---------------------------------------------------------------------------
