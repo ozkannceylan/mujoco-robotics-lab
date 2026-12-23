@@ -1,7 +1,8 @@
 """Closed-loop MuJoCo <-> PLC simulation coupling runner and interpreter server.
 
-Runs nine closed-loop verification scenarios (CL01-CL09) coupling MuJoCo UR5e
-physics and Pinocchio/mj_geomDistance kinematics checks to either:
+Runs closed-loop verification scenarios (CL01-CL08, CL10-CL15, plus CL09
+dual-backend crosscheck) coupling MuJoCo UR5e physics and Pinocchio/mj_geomDistance
+kinematics checks to either:
   - ``native``: the compiled C++ runtime ``challenge/plc/native/build/plc_runtime``
     generated from ``challenge/plc/twincat/*.st`` by STruC++
   - ``interpreter``: a subprocess running the Python ST interpreter over the
@@ -15,6 +16,7 @@ from __future__ import annotations
 
 import argparse
 from dataclasses import asdict, dataclass, field
+import hashlib
 import json
 import math
 import os
@@ -68,7 +70,48 @@ DEFAULT_WATCHDOG_TIMEOUT_S = 0.2
 FAR_DIST = 2.50
 WALK_SPEED = 1.6
 
-ALLOWED_REQUEST_KEYS = frozenset({
+OPTIONAL_BOOL_REQUEST_DEFAULTS: dict[str, bool] = {
+    "bModeAuto": True,
+    "bModeManual": False,
+    "bModeRemote": False,
+    "bEstopChA": True,
+    "bEstopChB": True,
+    "bProtectiveStop": False,
+    "bNormalStop": False,
+    "bMonitorStandstill": False,
+    "bEnableSafetyPlanes": False,
+    "bFsoeConnOk": True,
+}
+
+OPTIONAL_INT_REQUEST_DEFAULTS: dict[str, int] = {
+    "nEnablingPos": 1,
+    "nFsoeComErr": 0,
+}
+
+OPTIONAL_FLOAT_REQUEST_DEFAULTS: dict[str, float] = {
+    "fStopTimeSec": 0.25,
+    "fUpstreamDelaySec": 0.0,
+    "fEnvelopeOverrunM": 0.0,
+    "fRobotApproachSpeed": 0.0,
+    "fTcpSpeed": 0.0,
+    "fPropTcpSpeed": 0.0,
+    "fStandstillDriftMaxRad": 0.05,
+    "fTcpX": 0.0,
+    "fTcpY": 0.0,
+    "fTcpZ": 0.0,
+    "fTcpVx": 0.0,
+    "fTcpVy": 0.0,
+    "fTcpVz": 0.0,
+    "fPlaneNormalX": 0.0,
+    "fPlaneNormalY": 0.0,
+    "fPlaneNormalZ": 1.0,
+    "fPlaneOffset": -10.0,
+    "fPlaneMarginM": 0.0,
+    "fFsoeWatchdogAge": 0.0,
+    "fFsoeWatchdogMax": 0.1,
+}
+
+REQUIRED_REQUEST_KEYS = frozenset({
     "seq", "sim_time_s", "crc32",
     "fNowMono", "bBornLatched",
     "fPersonDistA", "fPersonDistB", "fPersonSpeed",
@@ -80,6 +123,10 @@ ALLOWED_REQUEST_KEYS = frozenset({
     "nResetSeq", "bBypassRequest",
 })
 
+ALLOWED_REQUEST_KEYS = REQUIRED_REQUEST_KEYS | frozenset(
+    (*OPTIONAL_BOOL_REQUEST_DEFAULTS, *OPTIONAL_INT_REQUEST_DEFAULTS, *OPTIONAL_FLOAT_REQUEST_DEFAULTS)
+)
+
 BOOL_REQUEST_KEYS = (
     "bBornLatched", "bPacketReceived", "bHasSeq", "bBiasFinite",
     "bPropCmdFinite", "bKinHazard", "bKinWarning", "bStart", "bAck",
@@ -90,6 +137,7 @@ FLOAT_REQUEST_KEYS = (
     "sim_time_s", "fNowMono", "fPersonDistA", "fPersonDistB",
     "fPersonSpeed", "fSensorStampA", "fSensorStampB",
 )
+ALL_FLOAT_REQUEST_KEYS = frozenset((*FLOAT_REQUEST_KEYS, *OPTIONAL_FLOAT_REQUEST_DEFAULTS))
 ARRAY6_REQUEST_KEYS = ("afJointPos", "afJointVel")
 
 
@@ -257,11 +305,18 @@ def _build_interpreter_response(
 ) -> bytes:
     payload: dict[str, Any] = {
         "bDualChannelFault": bool(g["bDualChannelFault"]),
+        "bFsoeFault": bool(g["bFsoeFault"]),
         "bLatched": bool(g["bLatched"]),
         "bMotionEnable": bool(g["bMotionEnable"]),
+        "bSafetyPlaneFault": bool(g["bSafetyPlaneFault"]),
+        "bStandstillDriftFault": bool(g["bStandstillDriftFault"]),
         "bZoneBreach": bool(g["bZoneBreach"]),
         "bZoneWarning": bool(g["bZoneWarning"]),
         "eState": int(g["eState"]),
+        "fDynamicStopDistM": encode_float_json(float(g["fDynamicStopDistM"])),
+        "fDynamicWarnDistM": encode_float_json(float(g["fDynamicWarnDistM"])),
+        "fManualScale": encode_float_json(float(g["fManualScale"])),
+        "fPlaneSignedDistM": encode_float_json(float(g["fPlaneSignedDistM"])),
         "fProtectiveDistS": encode_float_json(float(g["fProtectiveDistS"])),
         "fSpeedScale": encode_float_json(float(g["fSpeedScale"])),
         "nFaultCode": int(g["nFaultCode"]),
@@ -284,11 +339,18 @@ def _failsafe_response(seq: int, scan_hz: int, reason: str) -> bytes:
         scan_hz,
         {
             "bDualChannelFault": False,
+            "bFsoeFault": False,
             "bLatched": True,
             "bMotionEnable": False,
+            "bSafetyPlaneFault": False,
+            "bStandstillDriftFault": False,
             "bZoneBreach": False,
             "bZoneWarning": False,
             "eState": 3,
+            "fDynamicStopDistM": 0.73,
+            "fDynamicWarnDistM": 1.23,
+            "fManualScale": 1.0,
+            "fPlaneSignedDistM": 10.0,
             "fProtectiveDistS": 0.73,
             "fSpeedScale": 0.0,
             "nFaultCode": 0,
@@ -302,7 +364,7 @@ def _validate_interpreter_request(obj: dict[str, Any]) -> dict[str, Any]:
     for key in obj:
         if key not in ALLOWED_REQUEST_KEYS:
             raise ValueError(f"unknown_field:{key}")
-    for key in ALLOWED_REQUEST_KEYS:
+    for key in REQUIRED_REQUEST_KEYS:
         if key not in obj:
             raise ValueError(f"missing_field:{key}")
 
@@ -312,6 +374,15 @@ def _validate_interpreter_request(obj: dict[str, Any]) -> dict[str, Any]:
         if not isinstance(val, bool):
             raise ValueError(f"wrong_type:{key}")
         parsed[key] = val
+
+    for key, default in OPTIONAL_BOOL_REQUEST_DEFAULTS.items():
+        if key not in obj:
+            parsed[key] = default
+        else:
+            val = obj[key]
+            if not isinstance(val, bool):
+                raise ValueError(f"wrong_type:{key}")
+            parsed[key] = val
 
     for key in INT_REQUEST_KEYS:
         val = obj[key]
@@ -324,8 +395,25 @@ def _validate_interpreter_request(obj: dict[str, Any]) -> dict[str, Any]:
             raise ValueError(f"int32_range:{key}")
         parsed[key] = val
 
+    for key, default in OPTIONAL_INT_REQUEST_DEFAULTS.items():
+        if key not in obj:
+            parsed[key] = default
+        else:
+            val = obj[key]
+            if isinstance(val, bool) or not isinstance(val, int):
+                raise ValueError(f"wrong_type:{key}")
+            if val < -2147483648 or val > 2147483647:
+                raise ValueError(f"int32_range:{key}")
+            parsed[key] = val
+
     for key in FLOAT_REQUEST_KEYS:
         parsed[key] = decode_float_json(obj[key])
+
+    for key, default in OPTIONAL_FLOAT_REQUEST_DEFAULTS.items():
+        if key not in obj:
+            parsed[key] = default
+        else:
+            parsed[key] = decode_float_json(obj[key])
 
     for key in ARRAY6_REQUEST_KEYS:
         arr = obj[key]
@@ -334,6 +422,15 @@ def _validate_interpreter_request(obj: dict[str, Any]) -> dict[str, Any]:
         parsed[key] = [decode_float_json(elem) for elem in arr]
 
     return parsed
+
+
+def _safe_send(sock: socket.socket, data: bytes) -> bool:
+    """Send all bytes, returning False cleanly if peer closed the socket."""
+    try:
+        sock.sendall(data)
+        return True
+    except (BrokenPipeError, ConnectionResetError, OSError):
+        return False
 
 
 def run_interpreter_server(
@@ -350,6 +447,12 @@ def run_interpreter_server(
         return 2
     if port is not None and not (1 <= int(port) <= 65535):
         print("Error: --port must be in 1..65535", file=sys.stderr)
+        return 2
+    if born_latched not in (0, 1):
+        print("Error: --born-latched must be 0 or 1", file=sys.stderr)
+        return 2
+    if not (1 <= int(scan_hz) <= 1000000):
+        print("Error: --scan-hz must be in 1..1000000", file=sys.stderr)
         return 2
 
     signal.signal(signal.SIGPIPE, signal.SIG_IGN)
@@ -399,7 +502,8 @@ def run_interpreter_server(
             if not line:
                 failsafe_latched = True
                 latch_reason = "empty_line"
-                client_sock.sendall(_failsafe_response(0, scan_hz, latch_reason))
+                if not _safe_send(client_sock, _failsafe_response(0, scan_hz, latch_reason)):
+                    should_exit = True
                 return
 
             try:
@@ -407,7 +511,8 @@ def run_interpreter_server(
             except Exception as exc:
                 failsafe_latched = True
                 latch_reason = f"malformed_json:{exc}"
-                client_sock.sendall(_failsafe_response(0, scan_hz, latch_reason))
+                if not _safe_send(client_sock, _failsafe_response(0, scan_hz, latch_reason)):
+                    should_exit = True
                 return
 
             if obj == {"cmd": "shutdown"}:
@@ -418,9 +523,11 @@ def run_interpreter_server(
                 echo_seq = obj.get("seq", 0)
                 if isinstance(echo_seq, bool) or not isinstance(echo_seq, int):
                     echo_seq = 0
-                client_sock.sendall(
-                    _failsafe_response(echo_seq, scan_hz, f"failsafe_latched:{latch_reason}")
-                )
+                if not _safe_send(
+                    client_sock,
+                    _failsafe_response(echo_seq, scan_hz, f"failsafe_latched:{latch_reason}"),
+                ):
+                    should_exit = True
                 return
 
             try:
@@ -431,7 +538,8 @@ def run_interpreter_server(
                     echo_seq = 0
                 failsafe_latched = True
                 latch_reason = str(exc)
-                client_sock.sendall(_failsafe_response(echo_seq, scan_hz, latch_reason))
+                if not _safe_send(client_sock, _failsafe_response(echo_seq, scan_hz, latch_reason)):
+                    should_exit = True
                 return
 
             try:
@@ -439,20 +547,23 @@ def run_interpreter_server(
             except Exception as exc:
                 failsafe_latched = True
                 latch_reason = f"crc32_strip_failed:{exc}"
-                client_sock.sendall(_failsafe_response(req["seq"], scan_hz, latch_reason))
+                if not _safe_send(client_sock, _failsafe_response(req["seq"], scan_hz, latch_reason)):
+                    should_exit = True
                 return
 
             computed_crc = zlib.crc32(canonical) & 0xFFFFFFFF
             if computed_crc != req["crc32"]:
                 failsafe_latched = True
                 latch_reason = "bad_crc32"
-                client_sock.sendall(_failsafe_response(req["seq"], scan_hz, latch_reason))
+                if not _safe_send(client_sock, _failsafe_response(req["seq"], scan_hz, latch_reason)):
+                    should_exit = True
                 return
 
             if req["seq"] != expected_seq:
                 failsafe_latched = True
                 latch_reason = f"bad_seq:expected_{expected_seq}_got_{req['seq']}"
-                client_sock.sendall(_failsafe_response(req["seq"], scan_hz, latch_reason))
+                if not _safe_send(client_sock, _failsafe_response(req["seq"], scan_hz, latch_reason)):
+                    should_exit = True
                 return
             expected_seq += 1
 
@@ -480,10 +591,17 @@ def run_interpreter_server(
             g["bOperatorTokenValid"] = req["bOperatorTokenValid"]
             g["nResetSeq"] = req["nResetSeq"]
             g["bBypassRequest"] = req["bBypassRequest"]
+            for opt_key in (
+                *OPTIONAL_BOOL_REQUEST_DEFAULTS,
+                *OPTIONAL_INT_REQUEST_DEFAULTS,
+                *OPTIONAL_FLOAT_REQUEST_DEFAULTS,
+            ):
+                g[opt_key] = req[opt_key]
 
             plc.scan()
             resp = _build_interpreter_response(True, "", req["seq"], scan_hz, g.to_dict())
-            client_sock.sendall(resp)
+            if not _safe_send(client_sock, resp):
+                should_exit = True
 
         try:
             while not should_exit:
@@ -492,15 +610,15 @@ def run_interpreter_server(
                     if saw_nul:
                         failsafe_latched = True
                         latch_reason = "embedded_nul"
-                        client_sock.sendall(_failsafe_response(0, scan_hz, latch_reason))
+                        _safe_send(client_sock, _failsafe_response(0, scan_hz, latch_reason))
                     elif line_overflow:
                         failsafe_latched = True
                         latch_reason = "line_too_long"
-                        client_sock.sendall(_failsafe_response(0, scan_hz, latch_reason))
+                        _safe_send(client_sock, _failsafe_response(0, scan_hz, latch_reason))
                     elif rx_buf:
                         failsafe_latched = True
                         latch_reason = "truncated_json_eof"
-                        client_sock.sendall(_failsafe_response(0, scan_hz, latch_reason))
+                        _safe_send(client_sock, _failsafe_response(0, scan_hz, latch_reason))
                     break
                 for b in chunk:
                     if should_exit:
@@ -513,14 +631,16 @@ def run_interpreter_server(
                         if saw_nul:
                             failsafe_latched = True
                             latch_reason = "embedded_nul"
-                            client_sock.sendall(_failsafe_response(0, scan_hz, latch_reason))
+                            if not _safe_send(client_sock, _failsafe_response(0, scan_hz, latch_reason)):
+                                should_exit = True
                             saw_nul = False
                             line_overflow = False
                             rx_buf.clear()
                         elif line_overflow:
                             failsafe_latched = True
                             latch_reason = "line_too_long"
-                            client_sock.sendall(_failsafe_response(0, scan_hz, latch_reason))
+                            if not _safe_send(client_sock, _failsafe_response(0, scan_hz, latch_reason)):
+                                should_exit = True
                             line_overflow = False
                             rx_buf.clear()
                         else:
@@ -529,7 +649,8 @@ def run_interpreter_server(
                             except UnicodeDecodeError:
                                 failsafe_latched = True
                                 latch_reason = "invalid_utf8"
-                                client_sock.sendall(_failsafe_response(0, scan_hz, latch_reason))
+                                if not _safe_send(client_sock, _failsafe_response(0, scan_hz, latch_reason)):
+                                    should_exit = True
                             rx_buf.clear()
                     elif not saw_nul and not line_overflow:
                         if len(rx_buf) >= MAX_LINE_BYTES:
@@ -691,6 +812,13 @@ class PLCResponse:
     bZoneBreach: bool
     bDualChannelFault: bool
     fProtectiveDistS: float
+    fDynamicStopDistM: float = 0.73
+    fDynamicWarnDistM: float = 1.23
+    fManualScale: float = 1.0
+    fPlaneSignedDistM: float = 10.0
+    bStandstillDriftFault: bool = False
+    bSafetyPlaneFault: bool = False
+    bFsoeFault: bool = False
     host_failsafe: bool = False
     error: str = ""
 
@@ -710,6 +838,13 @@ def host_failsafe_response(seq: int, error: str) -> PLCResponse:
         bZoneBreach=False,
         bDualChannelFault=False,
         fProtectiveDistS=0.73,
+        fDynamicStopDistM=0.73,
+        fDynamicWarnDistM=1.23,
+        fManualScale=1.0,
+        fPlaneSignedDistM=10.0,
+        bStandstillDriftFault=False,
+        bSafetyPlaneFault=False,
+        bFsoeFault=False,
         host_failsafe=True,
         error=error,
     )
@@ -828,7 +963,7 @@ class PLCProcessClient:
             "sim_time_s": encode_float_json(sim_time_s),
         }
         for k, v in plc_inputs.items():
-            if k in FLOAT_REQUEST_KEYS:
+            if k in ALL_FLOAT_REQUEST_KEYS:
                 payload[k] = encode_float_json(v)
             elif k in ARRAY6_REQUEST_KEYS:
                 payload[k] = [encode_float_json(x) for x in v]
@@ -914,6 +1049,43 @@ class PLCProcessClient:
             if not math.isfinite(prot_dist_s) or prot_dist_s < 0.0:
                 raise ValueError(f"fProtectiveDistS_invalid:{prot_dist_s}")
 
+            def opt_bool(k: str, default: bool) -> bool:
+                if k not in obj:
+                    return default
+                v = obj[k]
+                if not isinstance(v, bool):
+                    raise TypeError(k)
+                return v
+
+            dyn_stop = (
+                decode_float_json(obj["fDynamicStopDistM"])
+                if "fDynamicStopDistM" in obj
+                else prot_dist_s
+            )
+            if not math.isfinite(dyn_stop) or dyn_stop < 0.0:
+                raise ValueError(f"fDynamicStopDistM_invalid:{dyn_stop}")
+            dyn_warn = (
+                decode_float_json(obj["fDynamicWarnDistM"])
+                if "fDynamicWarnDistM" in obj
+                else prot_dist_s + 0.50
+            )
+            if not math.isfinite(dyn_warn) or dyn_warn < 0.0:
+                raise ValueError(f"fDynamicWarnDistM_invalid:{dyn_warn}")
+            manual_scale = (
+                decode_float_json(obj["fManualScale"])
+                if "fManualScale" in obj
+                else 1.0
+            )
+            if not math.isfinite(manual_scale) or not (0.0 <= manual_scale <= 1.0):
+                raise ValueError(f"fManualScale_out_of_range:{manual_scale}")
+            plane_dist = (
+                decode_float_json(obj["fPlaneSignedDistM"])
+                if "fPlaneSignedDistM" in obj
+                else 10.0
+            )
+            if not math.isfinite(plane_dist):
+                raise ValueError(f"fPlaneSignedDistM_invalid:{plane_dist}")
+
             return PLCResponse(
                 seq=resp_seq,
                 eState=e_state,
@@ -927,6 +1099,13 @@ class PLCProcessClient:
                 bZoneBreach=req_bool("bZoneBreach"),
                 bDualChannelFault=req_bool("bDualChannelFault"),
                 fProtectiveDistS=prot_dist_s,
+                fDynamicStopDistM=dyn_stop,
+                fDynamicWarnDistM=dyn_warn,
+                fManualScale=manual_scale,
+                fPlaneSignedDistM=plane_dist,
+                bStandstillDriftFault=opt_bool("bStandstillDriftFault", False),
+                bSafetyPlaneFault=opt_bool("bSafetyPlaneFault", False),
+                bFsoeFault=opt_bool("bFsoeFault", False),
                 host_failsafe=False,
                 error="",
             )
@@ -978,6 +1157,130 @@ class PLCProcessClient:
 
 
 # ---------------------------------------------------------------------------
+# Hash-Chained Append-Only Safety Event Log (Annex III 1.2.1(f) behavioral)
+# ---------------------------------------------------------------------------
+
+GENESIS_EVENT_HASH = "0" * 64
+
+
+class SafetyEventLogger:
+    """Append-only SHA-256 hash-chained JSONL safety event logger."""
+
+    def __init__(self, log_path: Path | None = None) -> None:
+        self.log_path = log_path
+        self.seq = 0
+        self.prev_hash = GENESIS_EVENT_HASH
+        self.lines: list[str] = []
+        if self.log_path is not None:
+            self.log_path.parent.mkdir(parents=True, exist_ok=True)
+            self.log_path.write_text("", encoding="utf-8")
+
+    def append(
+        self,
+        *,
+        sim_time_s: float,
+        event: str,
+        prev_state: int | None,
+        new_state: int,
+        fault_code: int,
+    ) -> str:
+        """Append one hash-chained JSONL record and return its SHA-256 hex digest."""
+        self.seq += 1
+        rec_no_hash: dict[str, Any] = {
+            "event": str(event),
+            "fault_code": int(fault_code),
+            "new_state": int(new_state),
+            "prev_hash": self.prev_hash,
+            "prev_state": None if prev_state is None else int(prev_state),
+            "seq": int(self.seq),
+            "sim_time_s": encode_float_json(float(sim_time_s)),
+        }
+        canonical = json.dumps(
+            rec_no_hash, separators=(",", ":"), sort_keys=True, allow_nan=False
+        ).encode("utf-8")
+        digest = hashlib.sha256(canonical).hexdigest()
+        full_rec = {**rec_no_hash, "hash": digest}
+        line = json.dumps(
+            full_rec, separators=(",", ":"), sort_keys=True, allow_nan=False
+        )
+        self.lines.append(line)
+        self.prev_hash = digest
+        if self.log_path is not None:
+            with self.log_path.open("a", encoding="utf-8") as fh:
+                fh.write(line + "\n")
+        return digest
+
+
+def verify_safety_event_log(
+    source: Path | list[str] | tuple[str, ...],
+    *,
+    expected_count: int | None = None,
+    expected_tip_hash: str | None = None,
+) -> tuple[bool, str]:
+    """Verify hash-chained safety event JSONL integrity line by line.
+
+    Note: Standalone hash-chain verification checks internal consistency of
+    the prefix present. Deleting the last line(s) yields a valid shorter chain
+    and is detected only when verified against an external anchor
+    (``expected_count`` and/or ``expected_tip_hash``).
+    """
+    if isinstance(source, Path):
+        raw_text = source.read_text(encoding="utf-8")
+        raw_lines = raw_text.splitlines()
+    else:
+        raw_lines = list(source)
+
+    if not raw_lines:
+        return False, "empty_event_log"
+
+    expected_seq = 1
+    expected_prev = GENESIS_EVENT_HASH
+    last_hash = GENESIS_EVENT_HASH
+
+    for idx, line in enumerate(raw_lines, start=1):
+        if not line.strip():
+            return False, f"blank_line_at_{idx}"
+        try:
+            obj = strict_parse_json_object(line)
+        except Exception as exc:
+            return False, f"malformed_json_at_{idx}:{exc}"
+
+        required = {"sim_time_s", "seq", "event", "prev_state", "new_state", "fault_code", "prev_hash", "hash"}
+        missing = required - set(obj.keys())
+        if missing:
+            return False, f"missing_keys_at_{idx}:{sorted(missing)}"
+
+        seq = obj["seq"]
+        if isinstance(seq, bool) or not isinstance(seq, int) or seq != expected_seq:
+            return False, f"seq_mismatch_at_{idx}:expected_{expected_seq}_got_{seq!r}"
+        if obj["prev_hash"] != expected_prev:
+            return False, f"prev_hash_mismatch_at_{idx}"
+
+        recorded_hash = obj["hash"]
+        if not isinstance(recorded_hash, str) or len(recorded_hash) != 64:
+            return False, f"invalid_hash_format_at_{idx}"
+
+        no_hash = {k: v for k, v in obj.items() if k != "hash"}
+        canonical = json.dumps(
+            no_hash, separators=(",", ":"), sort_keys=True, allow_nan=False
+        ).encode("utf-8")
+        recomputed = hashlib.sha256(canonical).hexdigest()
+        if recomputed != recorded_hash:
+            return False, f"hash_mismatch_at_{idx}"
+
+        expected_seq += 1
+        expected_prev = recorded_hash
+        last_hash = recorded_hash
+
+    if expected_count is not None and len(raw_lines) != expected_count:
+        return False, f"count_mismatch:expected_{expected_count}_got_{len(raw_lines)}"
+    if expected_tip_hash is not None and last_hash != expected_tip_hash:
+        return False, f"tip_hash_mismatch"
+
+    return True, f"verified_{len(raw_lines)}_records"
+
+
+# ---------------------------------------------------------------------------
 # Closed-Loop MuJoCo + Pinocchio Simulation Session
 # ---------------------------------------------------------------------------
 
@@ -1000,10 +1303,19 @@ class TickRecord:
     bZoneBreach: bool
     bDualChannelFault: bool
     fProtectiveDistS: float
+    fDynamicStopDistM: float
+    fDynamicWarnDistM: float
+    fManualScale: float
+    fPlaneSignedDistM: float
+    bStandstillDriftFault: bool
+    bSafetyPlaneFault: bool
+    bFsoeFault: bool
     host_failsafe: bool
     motion_permitted: bool
     q: tuple[float, ...]
     max_qvel: float
+    tcp_pos: tuple[float, float, float]
+    tcp_speed: float
     min_clearance_m: float
     person_separation_m: float
     ncon: int
@@ -1011,7 +1323,7 @@ class TickRecord:
 
 @dataclass
 class ScenarioResult:
-    """Aggregated outcome of one closed-loop scenario CL01-CL09."""
+    """Aggregated outcome of one closed-loop scenario CL01-CL15."""
 
     name: str
     backend: str
@@ -1077,6 +1389,12 @@ class ClosedLoopSession:
 
         self.data.qpos[:NUM_JOINTS] = Q_HOME
         mujoco.mj_forward(self.model, self.data)
+        self._kin_data = mujoco.MjData(self.model)
+        self.tcp_site_id = mujoco.mj_name2id(
+            self.model, mujoco.mjtObj.mjOBJ_SITE, "attachment_site"
+        )
+        if self.tcp_site_id < 0:
+            raise RuntimeError("MuJoCo scene missing attachment_site")
 
         self.q_hold = Q_HOME.copy()
         self.capture_ticks_left = max(1, round(self.cfg.t_stop / self.dt))
@@ -1094,6 +1412,11 @@ class ClosedLoopSession:
         self.saw_valid_ack = False
         self.saw_valid_start_after_ack = False
         self.uncommanded_restarts = 0
+
+        self.event_logger = SafetyEventLogger()
+        self._last_logged_state: int | None = None
+        self._last_logged_fault: int | None = None
+        self._last_logged_latched: bool | None = None
 
         self.records: list[TickRecord] = []
         self.client = PLCProcessClient(
@@ -1154,7 +1477,7 @@ class ClosedLoopSession:
         qd_exec = b3_constraints.scale_velocity(qd_req) * scale
         tau_scaled = bias + self.cfg.kd_motor * (qd_exec - qd)
         qd_safe, tau_safe, _ = b3_constraints.safe_command(q, qd_exec, tau_scaled, self.dt)
-        q_des = b3_constraints.clamp_joint_positions(q + qd_safe * self.dt)
+        q_des = b3_constraints.clamp_joint_positions(q)
         ctrl_servo = b3_constraints.clamp_joint_positions(
             q_des + (bias + self.cfg.kd_servo * qd_safe) / self.cfg.kp
         )
@@ -1166,6 +1489,29 @@ class ClosedLoopSession:
             float(np.linalg.norm(self.data.geom_xpos[g][:2]) + self.model.geom_rbound[g])
             for g in self.robot_geoms
         )
+
+    def _compute_tcp_kinematics(
+        self,
+        q: np.ndarray,
+        qd_meas: np.ndarray,
+        prop_qd: np.ndarray,
+        prop_finite: bool,
+    ) -> tuple[np.ndarray, np.ndarray, float, float]:
+        """Compute TCP position and velocity via MuJoCo mj_jacSite on a scratch MjData."""
+        self._kin_data.qpos[:NUM_JOINTS] = q
+        mujoco.mj_kinematics(self.model, self._kin_data)
+        mujoco.mj_comPos(self.model, self._kin_data)
+        jacp = np.zeros((3, self.model.nv), dtype=float)
+        mujoco.mj_jacSite(self.model, self._kin_data, jacp, None, self.tcp_site_id)
+        tcp_pos = self._kin_data.site_xpos[self.tcp_site_id].copy()
+        j_pos = jacp[:, :NUM_JOINTS]
+        tcp_vel = j_pos @ qd_meas
+        tcp_speed = float(np.linalg.norm(tcp_vel))
+        if prop_finite:
+            v_prop_tcp = float(np.linalg.norm(j_pos @ b3_constraints.scale_velocity(prop_qd)))
+        else:
+            v_prop_tcp = 0.0
+        return tcp_pos, tcp_vel, tcp_speed, v_prop_tcp
 
     def _compute_kinematics_flags(
         self, q: np.ndarray, qd_meas: np.ndarray, prop_qd: np.ndarray, prop_finite: bool
@@ -1237,6 +1583,30 @@ class ClosedLoopSession:
         reset_seq: int | None = None,
         bypass: bool = False,
         external_estop: bool = False,
+        stop_time_sec: float = 0.25,
+        upstream_delay_sec: float = 0.0,
+        envelope_overrun_m: float = 0.0,
+        robot_approach_speed: float | str | None = None,
+        mode_auto: bool = True,
+        mode_manual: bool = False,
+        mode_remote: bool = False,
+        enabling_pos: int = 1,
+        tcp_speed_override: float | None = None,
+        prop_tcp_speed_override: float | None = None,
+        estop_ch_a: bool = True,
+        estop_ch_b: bool = True,
+        protective_stop: bool = False,
+        normal_stop: bool = False,
+        monitor_standstill: bool = False,
+        standstill_drift_max_rad: float = 0.05,
+        enable_safety_planes: bool = False,
+        plane_normal: tuple[float, float, float] = (0.0, 0.0, 1.0),
+        plane_offset: float = -10.0,
+        plane_margin_m: float = 0.0,
+        fsoe_conn_ok: bool = True,
+        fsoe_com_err: int = 0,
+        fsoe_watchdog_age: float = 0.0,
+        fsoe_watchdog_max: float = 0.1,
         fault_injected: bool = False,
         before_send: Callable[[int], None] | None = None,
     ) -> TickRecord:
@@ -1269,13 +1639,31 @@ class ClosedLoopSession:
         )
         prop_finite = bool(np.all(np.isfinite(prop_qd)))
 
+        tcp_pos, tcp_vel, tcp_speed_meas, v_prop_tcp = self._compute_tcp_kinematics(
+            q, qd_meas, prop_qd, prop_finite
+        )
+        if robot_approach_speed == "tcp_speed":
+            vr_approach = tcp_speed_meas
+        elif robot_approach_speed is None:
+            vr_approach = 0.0
+        else:
+            vr_approach = float(robot_approach_speed)
+
+        tcp_speed_sent = (
+            tcp_speed_meas if tcp_speed_override is None else float(tcp_speed_override)
+        )
+        prop_tcp_speed_sent = (
+            v_prop_tcp
+            if prop_tcp_speed_override is None
+            else float(prop_tcp_speed_override)
+        )
+
         kin_hazard, kin_warning, min_clearance = self._compute_kinematics_flags(
             q, qd_meas, prop_qd, prop_finite
         )
         if external_estop:
-            # External E-stop loop opened: map to bKinHazard TRUE so the PLC
-            # latches HALTED_WAIT_HUMAN and commands HOLD.
-            kin_hazard = True
+            estop_ch_a = False
+            estop_ch_b = False
 
         ack_edge_sent = bool(ack) and (not self.prev_ack_sent)
         start_edge_sent = bool(start) and (not self.prev_start_sent)
@@ -1308,12 +1696,62 @@ class ClosedLoopSession:
             "bOperatorTokenValid": bool(op_token_valid),
             "nResetSeq": r_seq,
             "bBypassRequest": bool(bypass),
+            "fStopTimeSec": float(stop_time_sec),
+            "fUpstreamDelaySec": float(upstream_delay_sec),
+            "fEnvelopeOverrunM": float(envelope_overrun_m),
+            "fRobotApproachSpeed": vr_approach,
+            "bModeAuto": bool(mode_auto),
+            "bModeManual": bool(mode_manual),
+            "bModeRemote": bool(mode_remote),
+            "nEnablingPos": int(enabling_pos),
+            "fTcpSpeed": tcp_speed_sent,
+            "fPropTcpSpeed": prop_tcp_speed_sent,
+            "bEstopChA": bool(estop_ch_a),
+            "bEstopChB": bool(estop_ch_b),
+            "bProtectiveStop": bool(protective_stop),
+            "bNormalStop": bool(normal_stop),
+            "bMonitorStandstill": bool(monitor_standstill),
+            "fStandstillDriftMaxRad": float(standstill_drift_max_rad),
+            "bEnableSafetyPlanes": bool(enable_safety_planes),
+            "fTcpX": float(tcp_pos[0]),
+            "fTcpY": float(tcp_pos[1]),
+            "fTcpZ": float(tcp_pos[2]),
+            "fTcpVx": float(tcp_vel[0]),
+            "fTcpVy": float(tcp_vel[1]),
+            "fTcpVz": float(tcp_vel[2]),
+            "fPlaneNormalX": float(plane_normal[0]),
+            "fPlaneNormalY": float(plane_normal[1]),
+            "fPlaneNormalZ": float(plane_normal[2]),
+            "fPlaneOffset": float(plane_offset),
+            "fPlaneMarginM": float(plane_margin_m),
+            "bFsoeConnOk": bool(fsoe_conn_ok),
+            "nFsoeComErr": int(fsoe_com_err),
+            "fFsoeWatchdogAge": float(fsoe_watchdog_age),
+            "fFsoeWatchdogMax": float(fsoe_watchdog_max),
         }
 
         if before_send is not None:
             before_send(self.client.seq + 1)
 
         resp = self.client.step(now, plc_inputs)
+
+        # Hash-chained safety event log on boot, state transitions, or fault changes
+        if (
+            self._last_logged_state is None
+            or resp.eState != self._last_logged_state
+            or resp.nFaultCode != self._last_logged_fault
+            or resp.bLatched != self._last_logged_latched
+        ):
+            self.event_logger.append(
+                sim_time_s=now,
+                event=phase,
+                prev_state=self._last_logged_state,
+                new_state=resp.eState,
+                fault_code=resp.nFaultCode,
+            )
+            self._last_logged_state = resp.eState
+            self._last_logged_fault = resp.nFaultCode
+            self._last_logged_latched = resp.bLatched
 
         # Independent uncommanded-restart audit
         if resp.bLatched or resp.host_failsafe:
@@ -1378,10 +1816,19 @@ class ClosedLoopSession:
             bZoneBreach=resp.bZoneBreach,
             bDualChannelFault=resp.bDualChannelFault,
             fProtectiveDistS=resp.fProtectiveDistS,
+            fDynamicStopDistM=resp.fDynamicStopDistM,
+            fDynamicWarnDistM=resp.fDynamicWarnDistM,
+            fManualScale=resp.fManualScale,
+            fPlaneSignedDistM=resp.fPlaneSignedDistM,
+            bStandstillDriftFault=resp.bStandstillDriftFault,
+            bSafetyPlaneFault=resp.bSafetyPlaneFault,
+            bFsoeFault=resp.bFsoeFault,
             host_failsafe=resp.host_failsafe,
             motion_permitted=motion_permitted,
             q=tuple(float(x) for x in q),
             max_qvel=float(np.max(np.abs(qd_meas))),
+            tcp_pos=(float(tcp_pos[0]), float(tcp_pos[1]), float(tcp_pos[2])),
+            tcp_speed=tcp_speed_meas,
             min_clearance_m=float(min_clearance),
             person_separation_m=float(person_sep),
             ncon=int(self.data.ncon),
@@ -1393,13 +1840,13 @@ class ClosedLoopSession:
         self.tick += 1
         return rec
 
-    def recover(self, qd: Any = None) -> TickRecord:
+    def recover(self, qd: Any = None, **step_kw: Any) -> TickRecord:
         """Perform valid human recovery: release -> Ack rising edge -> release -> Start rising edge."""
-        self.step("recover", qd=qd, start=False, ack=False)
+        self.step("recover", qd=qd, start=False, ack=False, **step_kw)
         self.reset_seq += 1
-        self.step("recover", start=False, ack=True, reset_seq=self.reset_seq)
-        self.step("recover", qd=qd, start=False, ack=False)
-        return self.step("recover", qd=qd, start=True, ack=False)
+        self.step("recover", start=False, ack=True, reset_seq=self.reset_seq, **step_kw)
+        self.step("recover", qd=qd, start=False, ack=False, **step_kw)
+        return self.step("recover", qd=qd, start=True, ack=False, **step_kw)
 
 
 # ---------------------------------------------------------------------------
@@ -1453,6 +1900,8 @@ def _aggregate_subruns(
     subruns: list[tuple[list[TickRecord], int, int | None, int | None, float]],
     checks: dict[str, bool],
     notes: str,
+    *,
+    extra: dict[str, Any] | None = None,
 ) -> ScenarioResult:
     """Aggregate multiple isolated sub-runs into one ScenarioResult."""
     all_recs = [r for recs, _, _, _, _ in subruns for r in recs]
@@ -1496,6 +1945,7 @@ def _aggregate_subruns(
         contacts=contacts,
         checks=full_checks,
         notes=notes,
+        extra=dict(extra) if extra is not None else {},
     )
 
 
@@ -1545,15 +1995,26 @@ def run_cl02(backend: str) -> tuple[ScenarioResult, list[TickRecord]]:
         s.recover(qd)
         nominal = [s.step("nominal", qd=qd) for _ in range(200)]
 
-        # E-stop loop opened: external stop maps to bKinHazard=True so PLC latches HOLD
+        # Dual-channel E-stop loop opened: bEstopChA=FALSE, bEstopChB=FALSE
         fault_idx = len(s.records)
         estop_held = [
-            s.step("estop_pressed", qd=qd, external_estop=True, fault_injected=True)
+            s.step(
+                "estop_pressed",
+                qd=qd,
+                estop_ch_a=False,
+                estop_ch_b=False,
+                fault_injected=True,
+            )
             for _ in range(100)
         ]
         # Release E-stop without Ack for 120 ticks (>= 100)
         released_no_ack = [
-            s.step("estop_released_no_ack", qd=qd, external_estop=False)
+            s.step(
+                "estop_released_no_ack",
+                qd=qd,
+                estop_ch_a=True,
+                estop_ch_b=True,
+            )
             for _ in range(120)
         ]
         hold_end_idx = len(s.records) - 1
@@ -1569,7 +2030,7 @@ def run_cl02(backend: str) -> tuple[ScenarioResult, list[TickRecord]]:
             "moved before estop": _travel(nominal) > 0.15,
             "PLC latches & halts tick 1 on estop": (
                 fth == 1
-                and (estop_held[0].nFaultCode & 1024) != 0
+                and (estop_held[0].nFaultCode & 8192) != 0
                 and all(
                     r.eState == 3 and r.bLatched and not r.bMotionEnable and r.nMode == 0
                     for r in estop_held
@@ -1591,7 +2052,7 @@ def run_cl02(backend: str) -> tuple[ScenarioResult, list[TickRecord]]:
             backend,
             [(s.records, s.uncommanded_restarts, fault_idx, hold_end_idx, s.dt)],
             checks,
-            "bKinHazard models external E-stop loop; PLC latches HOLD on tick 1; >=120 ticks halted",
+            "Dual-channel bEstopChA/B=FALSE (bit 8192); PLC latches HOLD on tick 1; >=120 ticks halted",
         )
         return res, s.records
 
@@ -2081,8 +2542,679 @@ def run_cl08(backend: str) -> tuple[ScenarioResult, list[TickRecord]]:
     return res, all_recs
 
 
+def run_cl10(backend: str) -> tuple[ScenarioResult, list[TickRecord]]:
+    """CL10: Dynamic SSM (t_stop=0.30, overrun=0.25, delay=0.05, v_robot>0) + fast breach."""
+    with ClosedLoopSession(backend, born_latched=True) as s:
+        qd = [0.60, 0.0, 0.0, 0.0, 0.0, 0.0]
+        dyn_kw: dict[str, Any] = {
+            "stop_time_sec": 0.30,
+            "envelope_overrun_m": 0.25,
+            "upstream_delay_sec": 0.05,
+            "robot_approach_speed": "tcp_speed",
+        }
+        s.recover(qd)
+        nominal = [
+            s.step("nominal", qd=qd, dist_a=2.50, true_person_dist=2.50, **dyn_kw)
+            for _ in range(150)
+        ]
+
+        # Fast approach straight into stop zone (skipping warning dwell)
+        fault_idx = len(s.records)
+        breach_recs = [
+            s.step(
+                "fast_breach",
+                qd=qd,
+                dist_a=0.95,
+                true_person_dist=0.95,
+                person_speed=1.6,
+                fault_injected=True,
+                **dyn_kw,
+            )
+            for _ in range(100)
+        ]
+        clear_no_ack = [
+            s.step("clear_no_ack", qd=qd, dist_a=2.50, true_person_dist=2.50, **dyn_kw)
+            for _ in range(60)
+        ]
+        hold_end_idx = len(s.records) - 1
+
+        s.recover(-np.array(qd))
+        resumed = [
+            s.step("resumed", qd=-np.array(qd), dist_a=2.50, true_person_dist=2.50, **dyn_kw)
+            for _ in range(120)
+        ]
+
+        fth, ss_ms, _ = _compute_stop_metrics(
+            s.records, s.dt, fault_start_idx=fault_idx, hold_end_idx=hold_end_idx
+        )
+        max_dyn_s = max(r.fDynamicStopDistM for r in nominal)
+        formula_ok = all(
+            abs(r.fDynamicStopDistM - (1.14 + r.tcp_speed * 0.30)) <= 1e-9
+            and abs(r.fDynamicWarnDistM - (r.fDynamicStopDistM + 0.50)) <= 1e-9
+            for r in nominal
+        )
+        vr_peak = max(r.tcp_speed for r in nominal)
+
+        checks = {
+            "v_robot > 0 while moving": vr_peak > 0.15,
+            "fDynamicStopDistM matches 1.14 + vr*0.30": formula_ok and max_dyn_s > 0.73,
+            "fast breach halts on tick 1": (
+                fth == 1
+                and breach_recs[0].bZoneBreach
+                and (breach_recs[0].nFaultCode & 256) != 0
+                and all(r.eState == 3 and r.bLatched and not r.bMotionEnable for r in breach_recs)
+            ),
+            "reaches standstill": ss_ms is not None and breach_recs[-1].max_qvel < STANDSTILL_SPEED,
+            "no auto-restart when clear": all(r.eState == 3 and not r.bMotionEnable for r in clear_no_ack),
+            "resumed after recovery": _travel(resumed) > 0.10,
+        }
+        res = _aggregate_subruns(
+            "CL10_dynamic_ssm_iso13855_fast_breach",
+            backend,
+            [(s.records, s.uncommanded_restarts, fault_idx, hold_end_idx, s.dt)],
+            checks,
+            f"max Sp={max_dyn_s:.4f} m (vs 0.73 m); vr_peak={vr_peak:.4f} m/s",
+            extra={"max_dynamic_stop_dist_m": max_dyn_s, "vr_peak_mps": vr_peak},
+        )
+        return res, s.records
+
+
+def run_cl11(backend: str) -> tuple[ScenarioResult, list[TickRecord]]:
+    """CL11: Mode selector (0/2-of-3), manual 250 mm/s TCP cap, enabling pos 0/1/2."""
+    qd_fast = [1.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+    subruns = []
+    all_recs: list[TickRecord] = []
+
+    # Sub-run A: invalid mode selections (0-of-3 and 2-of-3)
+    with ClosedLoopSession(backend, born_latched=True) as s:
+        s.recover(qd_fast)
+        for _ in range(80):
+            s.step("nominal_auto", qd=qd_fast)
+        f_idx = len(s.records)
+        zero_mode = [
+            s.step(
+                "mode_0_of_3",
+                qd=qd_fast,
+                mode_auto=False,
+                mode_manual=False,
+                mode_remote=False,
+                fault_injected=True,
+            )
+            for _ in range(40)
+        ]
+        s.reset_seq += 1
+        ack_blocked = s.step(
+            "ack_blocked_invalid_mode",
+            qd=qd_fast,
+            ack=True,
+            reset_seq=s.reset_seq,
+            mode_auto=False,
+            mode_manual=False,
+            mode_remote=False,
+        )
+        s.step("rel_ack", qd=qd_fast, ack=False)
+        two_mode = [
+            s.step(
+                "mode_2_of_3",
+                qd=qd_fast,
+                mode_auto=True,
+                mode_manual=True,
+                mode_remote=False,
+            )
+            for _ in range(40)
+        ]
+        subruns.append((s.records, s.uncommanded_restarts, f_idx, len(s.records) - 1, s.dt))
+        all_recs.extend(s.records)
+        invalid_mode_ok = (
+            (zero_mode[0].nFaultCode & 32768) != 0
+            and zero_mode[0].eState == 3
+            and not zero_mode[0].bMotionEnable
+            and ack_blocked.nRejectReason == 3
+            and ack_blocked.bLatched
+            and (two_mode[0].nFaultCode & 32768) != 0
+            and two_mode[0].eState == 3
+            and two_mode[-1].max_qvel < STANDSTILL_SPEED
+        )
+
+    # Sub-run B: AUTO->MANUAL mode-change stop, then valid MANUAL 250 mm/s PLC authority
+    with ClosedLoopSession(backend, born_latched=True) as s:
+        s.recover(qd_fast)
+        for _ in range(20):
+            s.step("auto_before_switch", qd=qd_fast)
+        mode_switch_stop = s.step(
+            "auto_to_manual_stop",
+            qd=qd_fast,
+            mode_auto=False,
+            mode_manual=True,
+            mode_remote=False,
+            enabling_pos=1,
+            start=False,
+        )
+        mode_switch_hold = [
+            s.step(
+                "manual_wait_start",
+                qd=qd_fast,
+                mode_auto=False,
+                mode_manual=True,
+                mode_remote=False,
+                enabling_pos=1,
+                start=False,
+            )
+            for _ in range(20)
+        ]
+        manual_start = s.step(
+            "manual_start",
+            qd=qd_fast,
+            mode_auto=False,
+            mode_manual=True,
+            mode_remote=False,
+            enabling_pos=1,
+            start=True,
+        )
+        manual_recs = [
+            s.step(
+                "manual_valid",
+                qd=qd_fast,
+                mode_auto=False,
+                mode_manual=True,
+                mode_remote=False,
+                enabling_pos=1,
+            )
+            for _ in range(300)
+        ]
+        # Verify PLC fManualScale directly on explicit proposed TCP speed = 0.50 m/s
+        scale_check = s.step(
+            "manual_scale_check",
+            qd=qd_fast,
+            mode_auto=False,
+            mode_manual=True,
+            mode_remote=False,
+            enabling_pos=1,
+            prop_tcp_speed_override=0.50,
+        )
+        subruns.append((s.records, s.uncommanded_restarts, None, None, s.dt))
+        all_recs.extend(s.records)
+        max_tcp_speed = max(r.tcp_speed for r in manual_recs)
+        min_manual_scale = min(r.fManualScale for r in manual_recs)
+        max_manual_scale = max(r.fManualScale for r in manual_recs)
+        mode_switch_ok = (
+            mode_switch_stop.eState == 0
+            and not mode_switch_stop.bMotionEnable
+            and mode_switch_stop.nMode == 0
+            and not mode_switch_stop.bLatched
+            and all(r.eState == 0 and not r.bMotionEnable for r in mode_switch_hold)
+            and manual_start.eState == 1
+            and manual_start.bMotionEnable
+        )
+        manual_ok = (
+            mode_switch_ok
+            and _travel(manual_recs) > 0.05
+            and all(r.eState == 1 and r.bMotionEnable for r in manual_recs)
+            and all(0.0 < r.fManualScale < 1.0 for r in manual_recs)
+            and all(abs(r.fSpeedScale - r.fManualScale) < 1e-9 for r in manual_recs)
+            and max_tcp_speed <= 0.25 + 1e-6
+            and max_tcp_speed > 0.15
+            and abs(scale_check.fManualScale - 0.50) < 1e-9
+            and abs(scale_check.fSpeedScale - 0.50) < 1e-9
+        )
+
+    # Sub-run C: enabling device released (pos 1 / nEnablingPos=0) in MANUAL
+    with ClosedLoopSession(backend, born_latched=True) as s:
+        s.recover(qd_fast, mode_auto=False, mode_manual=True, enabling_pos=1)
+        for _ in range(100):
+            s.step(
+                "manual_run",
+                qd=qd_fast,
+                mode_auto=False,
+                mode_manual=True,
+                enabling_pos=1,
+            )
+        f_idx = len(s.records)
+        rel_recs = [
+            s.step(
+                "enabling_released",
+                qd=qd_fast,
+                mode_auto=False,
+                mode_manual=True,
+                enabling_pos=0,
+                fault_injected=True,
+            )
+            for _ in range(80)
+        ]
+        subruns.append((s.records, s.uncommanded_restarts, f_idx, len(s.records) - 1, s.dt))
+        all_recs.extend(s.records)
+        enabling_rel_ok = (
+            (rel_recs[0].nFaultCode & 65536) != 0
+            and rel_recs[0].eState == 3
+            and rel_recs[0].bLatched
+            and not rel_recs[0].bMotionEnable
+            and rel_recs[-1].max_qvel < STANDSTILL_SPEED
+        )
+
+    # Sub-run D: enabling device panic squeeze (pos 3 / nEnablingPos=2) in MANUAL
+    with ClosedLoopSession(backend, born_latched=True) as s:
+        s.recover(qd_fast, mode_auto=False, mode_manual=True, enabling_pos=1)
+        for _ in range(100):
+            s.step(
+                "manual_run",
+                qd=qd_fast,
+                mode_auto=False,
+                mode_manual=True,
+                enabling_pos=1,
+            )
+        f_idx = len(s.records)
+        panic_recs = [
+            s.step(
+                "enabling_panic",
+                qd=qd_fast,
+                mode_auto=False,
+                mode_manual=True,
+                enabling_pos=2,
+                fault_injected=True,
+            )
+            for _ in range(80)
+        ]
+        subruns.append((s.records, s.uncommanded_restarts, f_idx, len(s.records) - 1, s.dt))
+        all_recs.extend(s.records)
+        enabling_panic_ok = (
+            (panic_recs[0].nFaultCode & 65536) != 0
+            and panic_recs[0].eState == 3
+            and panic_recs[0].bLatched
+            and not panic_recs[0].bMotionEnable
+            and panic_recs[-1].max_qvel < STANDSTILL_SPEED
+        )
+
+    # Sub-run E: manual measured TCP overspeed debounce (>0.26 m/s for >25 ticks)
+    with ClosedLoopSession(backend, born_latched=True) as s:
+        s.recover(qd_fast, mode_auto=False, mode_manual=True, enabling_pos=1)
+        for _ in range(40):
+            s.step(
+                "manual_run",
+                qd=qd_fast,
+                mode_auto=False,
+                mode_manual=True,
+                enabling_pos=1,
+            )
+        debounce_recs = [
+            s.step(
+                "manual_overspeed_debounce",
+                qd=qd_fast,
+                mode_auto=False,
+                mode_manual=True,
+                enabling_pos=1,
+                tcp_speed_override=0.30,
+            )
+            for _ in range(25)
+        ]
+        f_idx = len(s.records)
+        overspeed_trip = s.step(
+            "manual_overspeed_trip",
+            qd=qd_fast,
+            mode_auto=False,
+            mode_manual=True,
+            enabling_pos=1,
+            tcp_speed_override=0.30,
+            fault_injected=True,
+        )
+        overspeed_hold = [
+            s.step(
+                "manual_overspeed_hold",
+                qd=qd_fast,
+                mode_auto=False,
+                mode_manual=True,
+                enabling_pos=1,
+            )
+            for _ in range(60)
+        ]
+        subruns.append((s.records, s.uncommanded_restarts, f_idx, len(s.records) - 1, s.dt))
+        all_recs.extend(s.records)
+        manual_overspeed_ok = (
+            all(not r.bLatched and r.eState == 1 for r in debounce_recs)
+            and (overspeed_trip.nFaultCode & 2097152) != 0
+            and overspeed_trip.eState == 3
+            and overspeed_trip.bLatched
+            and not overspeed_trip.bMotionEnable
+            and overspeed_hold[-1].max_qvel < STANDSTILL_SPEED
+        )
+
+    res = _aggregate_subruns(
+        "CL11_mode_selector_and_enabling_device",
+        backend,
+        subruns,
+        {
+            "invalid 0/2-of-3 mode latches & blocks reset": invalid_mode_ok,
+            "manual mode moves with PLC fManualScale < 1.0 & TCP <= 0.25 m/s": manual_ok,
+            "enabling release (pos 1) halts & latches": enabling_rel_ok,
+            "enabling panic (pos 3) halts & latches": enabling_panic_ok,
+            "manual overspeed >0.26 m/s past 25 ticks latches bit 2097152": manual_overspeed_ok,
+        },
+        (
+            f"max manual TCP speed={max_tcp_speed:.4f} m/s (<=0.25); "
+            f"fManualScale in [{min_manual_scale:.4f}, {max_manual_scale:.4f}]"
+        ),
+        extra={
+            "max_manual_tcp_speed_mps": max_tcp_speed,
+            "min_manual_scale": min_manual_scale,
+            "max_manual_scale": max_manual_scale,
+        },
+    )
+    return res, all_recs
+
+
+def run_cl12(backend: str) -> tuple[ScenarioResult, list[TickRecord]]:
+    """CL12: Separate E-stop A/B, protective stop, normal stop, and standstill drift."""
+    qd = [0.55, 0.0, 0.0, 0.0, 0.0, 0.0]
+    subruns = []
+    all_recs: list[TickRecord] = []
+
+    # Sub-run A: E-stop channel A open, channel B open, discrepancy
+    with ClosedLoopSession(backend, born_latched=True) as s:
+        s.recover(qd)
+        for _ in range(100):
+            s.step("nominal", qd=qd)
+        f_idx = len(s.records)
+        ch_a = s.step("estop_chA_open", qd=qd, estop_ch_a=False, estop_ch_b=True, fault_injected=True)
+        for _ in range(60):
+            s.step("estop_hold_a", qd=qd, estop_ch_a=True, estop_ch_b=True)
+        s.recover(qd)
+        for _ in range(60):
+            s.step("nominal_2", qd=qd)
+        ch_b = s.step("estop_chB_open", qd=qd, estop_ch_a=True, estop_ch_b=False)
+        hold_b = [s.step("estop_hold_b", qd=qd, estop_ch_a=True, estop_ch_b=True) for _ in range(60)]
+        subruns.append((s.records, s.uncommanded_restarts, f_idx, len(s.records) - 1, s.dt))
+        all_recs.extend(s.records)
+        estop_ab_ok = (
+            (ch_a.nFaultCode & 8192) != 0
+            and ch_a.eState == 3
+            and (ch_b.nFaultCode & 8192) != 0
+            and ch_b.eState == 3
+            and all(r.eState == 3 and r.bLatched for r in hold_b)
+            and hold_b[-1].max_qvel < STANDSTILL_SPEED
+        )
+
+    # Sub-run B: dedicated protective stop (distinct bit 16384)
+    with ClosedLoopSession(backend, born_latched=True) as s:
+        s.recover(qd)
+        for _ in range(100):
+            s.step("nominal", qd=qd)
+        f_idx = len(s.records)
+        pstop = [
+            s.step("protective_stop", qd=qd, protective_stop=True, fault_injected=True)
+            for _ in range(80)
+        ]
+        pstop_clr = [
+            s.step("protective_stop_clear", qd=qd, protective_stop=False)
+            for _ in range(40)
+        ]
+        subruns.append((s.records, s.uncommanded_restarts, f_idx, len(s.records) - 1, s.dt))
+        all_recs.extend(s.records)
+        pstop_ok = (
+            (pstop[0].nFaultCode & 16384) != 0
+            and (pstop[0].nFaultCode & 8192) == 0
+            and pstop[0].eState == 3
+            and pstop[0].bLatched
+            and all(r.eState == 3 and r.bLatched for r in pstop_clr)
+            and pstop[-1].max_qvel < STANDSTILL_SPEED
+        )
+
+    # Sub-run C: normal stop (controlled stop, NO fault latch, resumes cleanly on release)
+    with ClosedLoopSession(backend, born_latched=True) as s:
+        s.recover(qd)
+        for _ in range(120):
+            s.step("nominal", qd=qd)
+        nstop_recs = [
+            s.step("normal_stop", qd=qd, normal_stop=True)
+            for _ in range(100)
+        ]
+        resumed_recs = [
+            s.step("normal_stop_released", qd=-np.array(qd), normal_stop=False)
+            for _ in range(150)
+        ]
+        subruns.append((s.records, s.uncommanded_restarts, None, None, s.dt))
+        all_recs.extend(s.records)
+        nstop_ok = (
+            all(not r.bLatched and r.nFaultCode == 0 and not r.bMotionEnable and r.nMode == 0 for r in nstop_recs)
+            and nstop_recs[-1].max_qvel < STANDSTILL_SPEED
+            and resumed_recs[0].eState == 1
+            and resumed_recs[0].bMotionEnable
+            and _travel(resumed_recs) > 0.05
+        )
+
+    # Sub-run D: monitored standstill drift (no false trip on braking) + Ack recovery
+    with ClosedLoopSession(backend, born_latched=True) as s:
+        s.recover(qd)
+        for _ in range(80):
+            s.step("nominal", qd=qd, monitor_standstill=True, standstill_drift_max_rad=0.01)
+        steady_hold = [
+            s.step("hold_monitored", qd=qd, normal_stop=True, monitor_standstill=True, standstill_drift_max_rad=0.01)
+            for _ in range(60)
+        ]
+        f_idx = len(s.records)
+        # Inject external joint drift exceeding threshold while at standstill
+        s.data.qpos[0] += 0.08
+        drift_trip = s.step(
+            "standstill_drift",
+            qd=qd,
+            normal_stop=True,
+            monitor_standstill=True,
+            standstill_drift_max_rad=0.01,
+            fault_injected=True,
+        )
+        drift_tail = [
+            s.step("drift_after_release", qd=qd, normal_stop=False, monitor_standstill=True, standstill_drift_max_rad=0.01)
+            for _ in range(40)
+        ]
+        hold_end_idx = len(s.records) - 1
+        s.recover(-np.array(qd), monitor_standstill=True, standstill_drift_max_rad=0.01)
+        drift_resumed = [
+            s.step("drift_recovered", qd=-np.array(qd), monitor_standstill=True, standstill_drift_max_rad=0.01)
+            for _ in range(100)
+        ]
+        subruns.append((s.records, s.uncommanded_restarts, f_idx, hold_end_idx, s.dt))
+        all_recs.extend(s.records)
+        drift_ok = (
+            all(not r.bLatched and not r.bStandstillDriftFault for r in steady_hold)
+            and drift_trip.bStandstillDriftFault
+            and (drift_trip.nFaultCode & 131072) != 0
+            and drift_trip.bLatched
+            and drift_trip.eState == 3
+            and all(r.bLatched and r.eState == 3 and not r.bMotionEnable for r in drift_tail)
+            and all(r.bMotionEnable and not r.bLatched for r in drift_resumed)
+            and _travel(drift_resumed) > 0.05
+        )
+
+    res = _aggregate_subruns(
+        "CL12_separate_stops_and_standstill_drift",
+        backend,
+        subruns,
+        {
+            "E-stop ch A/B open & discrepancy latch bit 8192": estop_ab_ok,
+            "protective stop latches bit 16384": pstop_ok,
+            "normal stop halts without latch & resumes on release": nstop_ok,
+            "monitored standstill drift latches bit 131072 & recovers via Ack+Start": drift_ok,
+        },
+        "Separate stop types + monitored standstill drift & recovery verified",
+    )
+    return res, all_recs
+
+
+def run_cl13(backend: str) -> tuple[ScenarioResult, list[TickRecord]]:
+    """CL13: Cartesian safety plane look-ahead latches before TCP crosses plane."""
+    with ClosedLoopSession(backend, born_latched=True) as s:
+        qd = [0.60, 0.0, 0.0, 0.0, 0.0, 0.0]
+        # Safe side: tcp_x > -0.25 (n = (+1, 0, 0), offset = -0.25 -> d = x + 0.25)
+        plane_kw: dict[str, Any] = {
+            "enable_safety_planes": True,
+            "plane_normal": (1.0, 0.0, 0.0),
+            "plane_offset": -0.25,
+            "plane_margin_m": 0.0,
+        }
+        s.recover(qd)
+        f_idx: int | None = None
+        approach_recs: list[TickRecord] = []
+        for _ in range(300):
+            rec = s.step("approach_plane", qd=qd, **plane_kw)
+            approach_recs.append(rec)
+            if rec.bSafetyPlaneFault and f_idx is None:
+                f_idx = len(s.records) - 1
+                break
+        tail = [
+            s.step("plane_hold", qd=qd, **plane_kw)
+            for _ in range(80)
+        ]
+        hold_end_idx = len(s.records) - 1
+
+        min_signed_dist = min(r.fPlaneSignedDistM for r in approach_recs + tail)
+        min_tcp_x = min(r.tcp_pos[0] for r in approach_recs + tail)
+        trip_rec = s.records[f_idx] if f_idx is not None else None
+        checks = {
+            "safety plane tripped before crossing": (
+                f_idx is not None
+                and trip_rec is not None
+                and trip_rec.bSafetyPlaneFault
+                and (trip_rec.nFaultCode & 262144) != 0
+                and (trip_rec.nFaultCode & 1024) == 0  # bKinHazard stayed FALSE
+                and trip_rec.eState == 3
+            ),
+            "TCP never crossed virtual plane (d > 0)": min_signed_dist > 0.0 and min_tcp_x > -0.25,
+            "reaches standstill": tail[-1].max_qvel < STANDSTILL_SPEED,
+        }
+        res = _aggregate_subruns(
+            "CL13_cartesian_safety_plane",
+            backend,
+            [(s.records, s.uncommanded_restarts, f_idx, hold_end_idx, s.dt)],
+            checks,
+            f"plane x=-0.25; min_signed_dist={min_signed_dist:.4f} m (>0); min_tcp_x={min_tcp_x:.4f} m",
+            extra={"min_plane_signed_dist_m": min_signed_dist, "min_tcp_x_m": min_tcp_x},
+        )
+        return res, s.records
+
+
+def run_cl14(backend: str) -> tuple[ScenarioResult, list[TickRecord]]:
+    """CL14: FSoE link drop, comm error, and watchdog expiry latch until Ack+Start."""
+    qd = [0.55, 0.0, 0.0, 0.0, 0.0, 0.0]
+    subruns = []
+    all_recs: list[TickRecord] = []
+
+    def run_fsoe_case(label: str, **fault_kw: Any) -> bool:
+        with ClosedLoopSession(backend, born_latched=True) as s:
+            s.recover(qd)
+            for _ in range(80):
+                s.step("nominal", qd=qd)
+            f_idx = len(s.records)
+            fault_recs = [
+                s.step(label, qd=qd, fault_injected=True, **fault_kw)
+                for _ in range(60)
+            ]
+            # Restore link health without Ack -> must NOT auto-restart
+            restored_no_ack = [
+                s.step(f"{label}_restored_no_ack", qd=qd)
+                for _ in range(60)
+            ]
+            hold_end_idx = len(s.records) - 1
+            s.recover(-np.array(qd))
+            resumed = [s.step("resumed", qd=-np.array(qd)) for _ in range(100)]
+            subruns.append((s.records, s.uncommanded_restarts, f_idx, hold_end_idx, s.dt))
+            all_recs.extend(s.records)
+            return (
+                fault_recs[0].bFsoeFault
+                and (fault_recs[0].nFaultCode & 524288) != 0
+                and fault_recs[0].eState == 3
+                and fault_recs[0].bLatched
+                and fault_recs[-1].max_qvel < STANDSTILL_SPEED
+                and all(r.eState == 3 and r.bLatched and not r.bMotionEnable for r in restored_no_ack)
+                and _travel(resumed) > 0.08
+            )
+
+    conn_ok = run_fsoe_case("fsoe_conn_drop", fsoe_conn_ok=False)
+    err_ok = run_fsoe_case("fsoe_com_err", fsoe_com_err=7)
+    wd_ok = run_fsoe_case("fsoe_wd_expired", fsoe_watchdog_age=0.15, fsoe_watchdog_max=0.10)
+
+    res = _aggregate_subruns(
+        "CL14_fsoe_comms_loss",
+        backend,
+        subruns,
+        {
+            "FSoE conn drop latches & blocks auto-restart": conn_ok,
+            "FSoE comm error latches & blocks auto-restart": err_ok,
+            "FSoE watchdog expiry latches & blocks auto-restart": wd_ok,
+        },
+        "FSoE link drop, com error, and watchdog expiry require Ack+Start after recovery",
+    )
+    return res, all_recs
+
+
+def run_cl15(backend: str) -> tuple[ScenarioResult, list[TickRecord]]:
+    """CL15: Hash-chained JSONL safety event log integrity and tamper detection."""
+    qd = [0.50, 0.0, 0.0, 0.0, 0.0, 0.0]
+    with ClosedLoopSession(backend, born_latched=True) as s:
+        s.recover(qd)
+        for _ in range(40):
+            s.step("nominal_1", qd=qd)
+        f_idx = len(s.records)
+        s.step("estop_trip", qd=qd, estop_ch_a=False, estop_ch_b=False, fault_injected=True)
+        for _ in range(20):
+            s.step("estop_hold", qd=qd)
+        hold_end_idx = len(s.records) - 1
+        s.recover(qd)
+        for _ in range(40):
+            s.step("nominal_2", qd=qd)
+        s.step("fsoe_trip", qd=qd, fsoe_conn_ok=False, fault_injected=True)
+        for _ in range(20):
+            s.step("fsoe_hold", qd=qd)
+        s.recover(-np.array(qd))
+        for _ in range(40):
+            s.step("nominal_3", qd=-np.array(qd))
+
+        lines = list(s.event_logger.lines)
+        tip_hash = s.event_logger.prev_hash
+        with tempfile.TemporaryDirectory(prefix="cl15_log_") as tmp:
+            log_path = Path(tmp) / "safety_events.jsonl"
+            log_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+            ok_intact, msg_intact = verify_safety_event_log(
+                log_path, expected_count=len(lines), expected_tip_hash=tip_hash
+            )
+
+            # Tamper 1 byte in a middle record
+            mid = len(lines) // 2
+            tampered_line = lines[mid]
+            # Flip 1 character in the event string or fault_code
+            pos = tampered_line.find('"event":"') + len('"event":"')
+            orig_ch = tampered_line[pos]
+            new_ch = "X" if orig_ch != "X" else "Y"
+            tampered = list(lines)
+            tampered[mid] = tampered_line[:pos] + new_ch + tampered_line[pos + 1 :]
+            ok_byte, _ = verify_safety_event_log(tampered)
+
+            # Delete 1 line (first, middle, and last with expected_tip_hash)
+            ok_del_first, _ = verify_safety_event_log(lines[1:])
+            ok_del_mid, _ = verify_safety_event_log(lines[:mid] + lines[mid + 1 :])
+            ok_del_last, _ = verify_safety_event_log(
+                lines[:-1], expected_count=len(lines), expected_tip_hash=tip_hash
+            )
+
+        checks = {
+            "event log captured >= 6 transitions": len(lines) >= 6,
+            "intact JSONL passes verification": ok_intact,
+            "1-byte modification fails verification": not ok_byte,
+            "deleting first line fails verification": not ok_del_first,
+            "deleting middle line fails verification": not ok_del_mid,
+            "deleting last line fails verification": not ok_del_last,
+        }
+        res = _aggregate_subruns(
+            "CL15_safety_event_log_integrity",
+            backend,
+            [(s.records, s.uncommanded_restarts, f_idx, hold_end_idx, s.dt)],
+            checks,
+            f"{msg_intact}; 1-byte tamper & line deletions caught",
+            extra={"event_count": len(lines)},
+        )
+        return res, s.records
+
+
 def run_cl09_crosscheck() -> ScenarioResult:
-    """CL09: Dual-backend crosscheck comparing CL01-CL07 between native and interpreter."""
+    """CL09: Dual-backend crosscheck comparing CL01-CL07 & CL10-CL14 between native and interpreter."""
     scenarios: list[tuple[str, Callable[[str], tuple[ScenarioResult, list[TickRecord]]]]] = [
         ("CL01", run_cl01),
         ("CL02", run_cl02),
@@ -2091,6 +3223,11 @@ def run_cl09_crosscheck() -> ScenarioResult:
         ("CL05", run_cl05),
         ("CL06", run_cl06),
         ("CL07", run_cl07),
+        ("CL10", run_cl10),
+        ("CL11", run_cl11),
+        ("CL12", run_cl12),
+        ("CL13", run_cl13),
+        ("CL14", run_cl14),
     ]
     total_ticks = 0
     mismatches = 0
@@ -2113,7 +3250,21 @@ def run_cl09_crosscheck() -> ScenarioResult:
         "bLatched",
         "nFaultCode",
         "nRejectReason",
+        "fDynamicStopDistM",
+        "fDynamicWarnDistM",
+        "fManualScale",
+        "fPlaneSignedDistM",
+        "bStandstillDriftFault",
+        "bSafetyPlaneFault",
+        "bFsoeFault",
     )
+    float_compare_fields = frozenset({
+        "fSpeedScale",
+        "fDynamicStopDistM",
+        "fDynamicWarnDistM",
+        "fManualScale",
+        "fPlaneSignedDistM",
+    })
 
     for tag, fn in scenarios:
         res_nat, recs_nat = fn("native")
@@ -2142,7 +3293,7 @@ def run_cl09_crosscheck() -> ScenarioResult:
             for fld in compare_fields:
                 vn = getattr(rn, fld)
                 vi = getattr(ri, fld)
-                eq = abs(vn - vi) <= 1e-12 if fld == "fSpeedScale" else vn == vi
+                eq = abs(vn - vi) <= 1e-12 if fld in float_compare_fields else vn == vi
                 if not eq:
                     mismatches += 1
                     if not first_mismatch:
@@ -2151,7 +3302,7 @@ def run_cl09_crosscheck() -> ScenarioResult:
             max_q_diff = max(max_q_diff, q_diff)
 
     checks = {
-        "all CL01-CL07 passed on both backends": all_sub_passed,
+        "all CL01-CL07 & CL10-CL14 passed on both backends": all_sub_passed,
         "output mismatches == 0": mismatches == 0,
         "trajectory max |dq| < 1e-6 rad": max_q_diff < 1e-6,
         "uncommanded_restarts == 0": uncommanded == 0,
@@ -2188,6 +3339,12 @@ SCENARIO_RUNNERS: dict[str, Callable[[str], tuple[ScenarioResult, list[TickRecor
     "CL06_obstacle_clearance_and_joint_limit": run_cl06,
     "CL07_reset_auth_antireplay_and_stuck_buttons": run_cl07,
     "CL08_plc_crash_timeout_and_corrupt_frame": run_cl08,
+    "CL10_dynamic_ssm_iso13855_fast_breach": run_cl10,
+    "CL11_mode_selector_and_enabling_device": run_cl11,
+    "CL12_separate_stops_and_standstill_drift": run_cl12,
+    "CL13_cartesian_safety_plane": run_cl13,
+    "CL14_fsoe_comms_loss": run_cl14,
+    "CL15_safety_event_log_integrity": run_cl15,
 }
 
 
@@ -2244,7 +3401,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(
         description="Closed-loop MuJoCo <-> PLC coupling scenarios and interpreter server"
     )
-    parser.add_argument("--all", action="store_true", help="Run all CL01-CL08 scenarios")
+    parser.add_argument("--all", action="store_true", help="Run all CL01-CL08 & CL10-CL15 scenarios")
     parser.add_argument(
         "--scenario",
         choices=[*SCENARIO_RUNNERS.keys(), "CL09_dual_backend_crosscheck"],

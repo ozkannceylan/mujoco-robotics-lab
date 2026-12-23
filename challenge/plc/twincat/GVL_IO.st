@@ -60,6 +60,48 @@ VAR_GLOBAL
     nResetSeq           : DINT  := 0;        // monotonic reset counter
     bBypassRequest      : BOOL  := FALSE;    // bypass attempt flag
 
+    // ---- Stage 3 Gap 1: Dynamic SSM parameters ----
+    fStopTimeSec        : LREAL := 0.25;     // s, UR5e stopping time
+    fUpstreamDelaySec   : LREAL := 0.0;      // s, extra upstream delay
+    fEnvelopeOverrunM   : LREAL := 0.0;      // m, envelope overrun allow
+    fRobotApproachSpeed : LREAL := 0.0;      // m/s, TCP approach speed
+
+    // ---- Stage 3 Gap 2: Mode selector and 3-pos enabling device ----
+    bModeAuto           : BOOL  := TRUE;     // AUTO mode selected
+    bModeManual         : BOOL  := FALSE;    // MANUAL mode selected
+    bModeRemote         : BOOL  := FALSE;    // REMOTE mode selected
+    nEnablingPos        : DINT  := 1;        // 0=rel, 1=enabled, 2=panic
+    fTcpSpeed           : LREAL := 0.0;      // m/s, measured TCP speed
+    fPropTcpSpeed       : LREAL := 0.0;      // m/s, proposed TCP speed
+
+    // ---- Stage 3 Gap 3: Separate stops and monitored standstill ----
+    bEstopChA           : BOOL  := TRUE;     // dual-ch E-stop ch A
+    bEstopChB           : BOOL  := TRUE;     // dual-ch E-stop ch B
+    bProtectiveStop     : BOOL  := FALSE;    // dedicated protective stop
+    bNormalStop         : BOOL  := FALSE;    // controlled stop, no latch
+    bMonitorStandstill  : BOOL  := FALSE;    // monitor joint drift hold
+    fStandstillDriftMaxRad : LREAL := 0.05;  // rad, max standstill drift
+
+    // ---- Stage 3 Gap 4: Cartesian safety plane (safe side d > 0) ----
+    bEnableSafetyPlanes : BOOL  := FALSE;    // enable virtual plane
+    fTcpX               : LREAL := 0.0;      // m, TCP X in world
+    fTcpY               : LREAL := 0.0;      // m, TCP Y in world
+    fTcpZ               : LREAL := 0.0;      // m, TCP Z in world
+    fTcpVx              : LREAL := 0.0;      // m/s, TCP Vx in world
+    fTcpVy              : LREAL := 0.0;      // m/s, TCP Vy in world
+    fTcpVz              : LREAL := 0.0;      // m/s, TCP Vz in world
+    fPlaneNormalX       : LREAL := 0.0;      // unit normal X (safe d>0)
+    fPlaneNormalY       : LREAL := 0.0;      // unit normal Y (safe d>0)
+    fPlaneNormalZ       : LREAL := 1.0;      // unit normal Z (safe d>0)
+    fPlaneOffset        : LREAL := -10.0;    // m, d = n.p - offset
+    fPlaneMarginM       : LREAL := 0.0;      // m, stop margin d_pred<=m
+
+    // ---- Stage 3 Gap 5: FSoE-style safety link ----
+    bFsoeConnOk         : BOOL  := TRUE;     // FSoE link alive
+    nFsoeComErr         : DINT  := 0;        // FSoE comm error code
+    fFsoeWatchdogAge    : LREAL := 0.0;      // s, FSoE watchdog age
+    fFsoeWatchdogMax    : LREAL := 0.1;      // s, FSoE watchdog limit
+
     // ---- Outputs written once per scan by MAIN ----
     eState              : DINT  := 0;        // current gate FSM state
     nMode               : DINT  := 0;        // 0=HOLD, 1=SLOW, 2=FULL
@@ -80,4 +122,13 @@ VAR_GLOBAL
     bZoneBreach         : BOOL  := FALSE;    // person_dist <= S
     bZoneWarning        : BOOL  := FALSE;    // person_dist <= S + 0.50
     bDualChannelFault   : BOOL  := FALSE;    // channel A/B mismatch
+
+    // ---- Stage 3 outputs ----
+    fDynamicStopDistM   : LREAL := 0.73;     // m, dynamic SSM Sp
+    fDynamicWarnDistM   : LREAL := 1.23;     // m, dynamic Sp + 0.50
+    fManualScale        : LREAL := 1.0;      // 250 mm/s manual cap
+    fPlaneSignedDistM   : LREAL := 10.0;     // m, plane signed dist d
+    bStandstillDriftFault : BOOL := FALSE;   // standstill drift tripped
+    bSafetyPlaneFault   : BOOL  := FALSE;    // safety plane tripped
+    bFsoeFault          : BOOL  := FALSE;    // FSoE link fault active
 END_VAR

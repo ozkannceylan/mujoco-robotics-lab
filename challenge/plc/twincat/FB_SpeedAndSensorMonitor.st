@@ -22,6 +22,10 @@ VAR_INPUT
     bBiasFinite       : BOOL;                   // bias vector finite
     bKinHazard        : BOOL;                   // Python kinematics fault
     bKinWarning       : BOOL;                   // Python kinematics warn
+    fStopTimeSec      : LREAL;                  // s, UR5e stopping time
+    fUpstreamDelaySec : LREAL;                  // s, extra upstream delay
+    fEnvelopeOverrunM : LREAL;                  // m, envelope overrun allow
+    fRobotApproachSpeed : LREAL;                // m/s, TCP approach speed
 END_VAR
 VAR_OUTPUT
     bInputsHealthy    : BOOL;                   // all input/watchdog OK
@@ -40,6 +44,9 @@ VAR_OUTPUT
     fPersonDistEff    : LREAL;                  // m, conservative dist
     fSensorAge        : LREAL;                  // s, age since rx
     fSafeSpeedScale   : LREAL;                  // 0.0, 0.35, or 1.0
+    fDynamicStopDistM : LREAL;                  // m, dynamic SSM Sp
+    fDynamicWarnDistM : LREAL;                  // m, dynamic Sp + 0.50
+    bDynParamInvalid  : BOOL;                   // non-finite dyn SSM param
 END_VAR
 VAR CONSTANT
     cDtNominal        : LREAL := 0.002;         // s, 500 Hz nominal step
@@ -62,6 +69,8 @@ VAR CONSTANT
     cMaxStampDiscrep  : LREAL := 0.02;          // s, dual-channel tol
     cFiniteBound      : LREAL := 1.0E30;        // finiteness ceiling
     cNoRxAge          : LREAL := 1.0E9;         // s, age before first rx
+    cKHigh            : LREAL := 2.0;           // m/s, orthogonal S<=0.5m
+    cSThresh          : LREAL := 0.500;         // m, ISO 13855 K threshold
 END_VAR
 VAR
     bHasPrevNow       : BOOL  := FALSE;
@@ -103,6 +112,13 @@ VAR
     fEffDist          : LREAL := 0.0;
     fEffSpeed         : LREAL := 1.6;
     fVPersonEff       : LREAL := 1.6;
+    fStopEff          : LREAL := 0.25;
+    fUpstreamEff      : LREAL := 0.0;
+    fOverrunEff       : LREAL := 0.0;
+    fRobotEff         : LREAL := 0.0;
+    fDynTime          : LREAL := 0.30;
+    fDynRobotPart     : LREAL := 0.0;
+    fKHighEff         : LREAL := 2.0;
 END_VAR
 
 // 1. Monotonic clock and loop deadline validation
@@ -249,9 +265,51 @@ END_IF;
 
 fProtectiveDistS := fVPersonEff * (cTDetect + cTStop) +
                     cCIntrusion + cZRobot;
-bZoneBreach := NOT (fEffDist > fProtectiveDistS);
+
+// Dynamic SSM formula (illustrative until physical stopping tests):
+//   Sp = K * (t_detect + t_stop + t_upstream)
+//        + max(v_robot, 0) * t_stop + C + Z + overrun
+// where K = fPersonSpeed floored at 1.6 m/s; if Sp <= 0.500 m, recompute
+// with K = max(K, 2.0) (ISO 13855:2024 orthogonal approach rule).
+bDynParamInvalid := NOT (
+    (fStopTimeSec >= -cFiniteBound) AND
+    (fStopTimeSec <= cFiniteBound) AND
+    (fUpstreamDelaySec >= -cFiniteBound) AND
+    (fUpstreamDelaySec <= cFiniteBound) AND
+    (fEnvelopeOverrunM >= -cFiniteBound) AND
+    (fEnvelopeOverrunM <= cFiniteBound) AND
+    (fRobotApproachSpeed >= -cFiniteBound) AND
+    (fRobotApproachSpeed <= cFiniteBound)
+);
+
+IF NOT bDynParamInvalid THEN
+    fStopEff := MAX(fStopTimeSec, 0.0);
+    fUpstreamEff := MAX(fUpstreamDelaySec, 0.0);
+    fOverrunEff := MAX(fEnvelopeOverrunM, 0.0);
+    fRobotEff := MAX(fRobotApproachSpeed, 0.0);
+ELSE
+    fStopEff := cTStop;
+    fUpstreamEff := 0.0;
+    fOverrunEff := 0.0;
+    fRobotEff := 0.0;
+END_IF;
+
+fDynTime := cTDetect + fStopEff + fUpstreamEff;
+fDynRobotPart := fRobotEff * fStopEff;
+fDynamicStopDistM := fVPersonEff * fDynTime +
+                     fDynRobotPart +
+                     cCIntrusion + cZRobot + fOverrunEff;
+IF fDynamicStopDistM <= cSThresh THEN
+    fKHighEff := MAX(fVPersonEff, cKHigh);
+    fDynamicStopDistM := fKHighEff * fDynTime +
+                         fDynRobotPart +
+                         cCIntrusion + cZRobot + fOverrunEff;
+END_IF;
+fDynamicWarnDistM := fDynamicStopDistM + cWarnBand;
+
+bZoneBreach := NOT (fEffDist > fDynamicStopDistM);
 bZoneWarning := (NOT bZoneBreach) AND
-                (fEffDist <= (fProtectiveDistS + cWarnBand));
+                (fEffDist <= fDynamicWarnDistM);
 
 // 6. Joint velocity overspeed check
 bOverspeed := FALSE;
@@ -265,7 +323,8 @@ IF bJointsValid THEN
 END_IF;
 
 // 7. Warning speed scale derived strictly inside this block
-IF (NOT bInputsHealthy) OR bZoneBreach OR bOverspeed OR bKinHazard THEN
+IF (NOT bInputsHealthy) OR bDynParamInvalid OR
+   bZoneBreach OR bOverspeed OR bKinHazard THEN
     fSafeSpeedScale := 0.0;
 ELSIF bZoneWarning OR bKinWarning THEN
     fSafeSpeedScale := cWarnVelScale;

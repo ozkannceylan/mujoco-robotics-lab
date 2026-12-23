@@ -56,6 +56,7 @@ _NATIVE_OK, _NATIVE_SKIP_REASON = _ensure_native_available()
 
 
 def _sample_protocol_payload(seq: int, *, born_latched: bool = False) -> dict[str, object]:
+    """Build a legacy 26-field protocol payload (omitting Stage 3 optional fields)."""
     return {
         "seq": seq,
         "sim_time_s": (seq - 1) * 0.002,
@@ -83,6 +84,46 @@ def _sample_protocol_payload(seq: int, *, born_latched: bool = False) -> dict[st
         "nResetSeq": 0,
         "bBypassRequest": False,
     }
+
+
+def _sample_stage3_payload(seq: int, *, born_latched: bool = False) -> dict[str, object]:
+    """Build a full Stage 3 protocol payload with all optional fields explicit."""
+    p = _sample_protocol_payload(seq, born_latched=born_latched)
+    p.update({
+        "fStopTimeSec": 0.25,
+        "fUpstreamDelaySec": 0.0,
+        "fEnvelopeOverrunM": 0.0,
+        "fRobotApproachSpeed": 0.0,
+        "bModeAuto": True,
+        "bModeManual": False,
+        "bModeRemote": False,
+        "nEnablingPos": 1,
+        "fTcpSpeed": 0.0,
+        "fPropTcpSpeed": 0.0,
+        "bEstopChA": True,
+        "bEstopChB": True,
+        "bProtectiveStop": False,
+        "bNormalStop": False,
+        "bMonitorStandstill": False,
+        "fStandstillDriftMaxRad": 0.05,
+        "bEnableSafetyPlanes": False,
+        "fTcpX": 0.0,
+        "fTcpY": 0.0,
+        "fTcpZ": 0.0,
+        "fTcpVx": 0.0,
+        "fTcpVy": 0.0,
+        "fTcpVz": 0.0,
+        "fPlaneNormalX": 0.0,
+        "fPlaneNormalY": 0.0,
+        "fPlaneNormalZ": 1.0,
+        "fPlaneOffset": -10.0,
+        "fPlaneMarginM": 0.0,
+        "bFsoeConnOk": True,
+        "nFsoeComErr": 0,
+        "fFsoeWatchdogAge": 0.0,
+        "fFsoeWatchdogMax": 0.1,
+    })
+    return p
 
 
 def _start_server(backend: str, tmp_path: Path, *, born_latched: int = 0):
@@ -256,7 +297,7 @@ def test_nonfinite_floats_passed_through_to_st(backend: str, tmp_path: Path) -> 
 
 
 # ---------------------------------------------------------------------------
-# 2. Closed-Loop Scenarios CL01-CL08 (Native & Interpreter)
+# 2. Closed-Loop Scenarios CL01-CL08 & CL10-CL15 (Native & Interpreter)
 # ---------------------------------------------------------------------------
 
 @pytest.mark.parametrize("scenario_name", list(SCENARIO_RUNNERS.keys()))
@@ -363,8 +404,8 @@ def test_embedded_nul_and_invalid_port_rejected(backend: str, tmp_path: Path) ->
             proc.kill()
             proc.wait(timeout=1.0)
 
-    for bad_port in ("0", "65536", "abc"):
-        if backend == "interpreter" and bad_port == "abc":
+    for bad_port in ("0", "65536", "abc", ""):
+        if backend == "interpreter" and bad_port in ("abc", ""):
             continue
         cmd = (
             [str(NATIVE_BINARY), "--port", bad_port]
@@ -381,17 +422,235 @@ def test_embedded_nul_and_invalid_port_rejected(backend: str, tmp_path: Path) ->
         assert res.returncode == 2
 
 
+def test_native_strict_cli_args_born_latched_and_scan_hz() -> None:
+    if not _NATIVE_OK:
+        pytest.skip(_NATIVE_SKIP_REASON)
+
+    for bad_bl in ("", "2", "-1", "1abc", " 1", "true"):
+        res = subprocess.run(
+            [str(NATIVE_BINARY), "--born-latched", bad_bl],
+            cwd=str(PROJECT_ROOT),
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert res.returncode == 2, f"--born-latched={bad_bl!r} returned {res.returncode}"
+
+    for bad_hz in ("", "0", "-5", "500hz", " 500", "999999999"):
+        res = subprocess.run(
+            [str(NATIVE_BINARY), "--scan-hz", bad_hz],
+            cwd=str(PROJECT_ROOT),
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert res.returncode == 2, f"--scan-hz={bad_hz!r} returned {res.returncode}"
+
+
+@pytest.mark.parametrize("backend", ["interpreter", "native"])
+def test_truncated_frame_eof_exits_cleanly_without_traceback(backend: str, tmp_path: Path) -> None:
+    if backend == "native" and not _NATIVE_OK:
+        pytest.skip(_NATIVE_SKIP_REASON)
+
+    proc, sock = _start_server(backend, tmp_path, born_latched=0)
+    try:
+        sock.sendall(b'{"seq":1,"partial":')
+        sock.close()
+        rc = proc.wait(timeout=2.0)
+        stderr_out = proc.stderr.read() if proc.stderr else ""
+        assert rc == 0, f"{backend} rc={rc}, stderr={stderr_out!r}"
+        assert "Traceback" not in stderr_out
+        assert "BrokenPipeError" not in stderr_out
+    finally:
+        if sock.fileno() >= 0:
+            sock.close()
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait(timeout=1.0)
+
+
+@pytest.mark.parametrize("backend", ["interpreter", "native"])
+def test_protocol_backwards_compat_and_dynamic_ssm_k_switch(backend: str, tmp_path: Path) -> None:
+    if backend == "native" and not _NATIVE_OK:
+        pytest.skip(_NATIVE_SKIP_REASON)
+
+    proc, sock = _start_server(backend, tmp_path, born_latched=0)
+    try:
+        # 1. Omitted Stage 3 fields reproduce legacy defaults (0.73 / 1.23)
+        p1 = _sample_protocol_payload(1, born_latched=False)
+        sock.sendall(frame_payload_with_crc(p1))
+        r1 = _recv_line(sock)
+        assert r1["ok"] is True
+        assert r1["eState"] == 0
+        assert r1["fProtectiveDistS"] == pytest.approx(0.73, abs=1e-12)
+        assert r1["fDynamicStopDistM"] == pytest.approx(0.73, abs=1e-12)
+        assert r1["fDynamicWarnDistM"] == pytest.approx(1.23, abs=1e-12)
+        assert r1["fManualScale"] == pytest.approx(1.0, abs=1e-12)
+
+        # 2. Explicit Stage 3 fields with small t_stop=0.10 -> initial Sp=0.49 <= 0.500 triggers K=2.0 -> 0.55
+        p2 = _sample_stage3_payload(2, born_latched=False)
+        p2["fStopTimeSec"] = 0.10
+        p2["fPersonSpeed"] = 1.6
+        p2["bStart"] = True
+        sock.sendall(frame_payload_with_crc(p2))
+        r2 = _recv_line(sock)
+        assert r2["ok"] is True
+        assert r2["eState"] == 1
+        assert r2["fDynamicStopDistM"] == pytest.approx(0.55, abs=1e-12)
+        assert r2["fDynamicWarnDistM"] == pytest.approx(1.05, abs=1e-12)
+
+        # 3. Negative Gap 1 inputs clamp >= 0 (t_stop=-0.5 -> 0.0 -> Sp=0.35 after K=2.0 switch)
+        p3 = _sample_stage3_payload(3, born_latched=False)
+        p3["fStopTimeSec"] = -0.5
+        p3["fUpstreamDelaySec"] = -0.2
+        p3["fEnvelopeOverrunM"] = -0.3
+        p3["fRobotApproachSpeed"] = -2.0
+        sock.sendall(frame_payload_with_crc(p3))
+        r3 = _recv_line(sock)
+        assert r3["ok"] is True
+        assert r3["bLatched"] is False
+        assert r3["fDynamicStopDistM"] == pytest.approx(0.35, abs=1e-12)
+
+        # 4. Non-finite new parameter latches fault bit 1048576
+        p4 = _sample_stage3_payload(4, born_latched=False)
+        p4["fStopTimeSec"] = encode_float_json(float("nan"))
+        sock.sendall(frame_payload_with_crc(p4))
+        r4 = _recv_line(sock)
+        assert r4["ok"] is True
+        assert r4["bLatched"] is True
+        assert r4["eState"] == 3
+        assert (int(r4["nFaultCode"]) & 1048576) != 0
+
+        sock.sendall(b'{"cmd":"shutdown"}\n')
+        sock.close()
+        assert proc.wait(timeout=2.0) == 0
+    finally:
+        if sock.fileno() >= 0:
+            sock.close()
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait(timeout=1.0)
+
+
+@pytest.mark.parametrize("backend", ["interpreter", "native"])
+def test_stage3_validation_plane_normal_manual_scale_and_overspeed(backend: str, tmp_path: Path) -> None:
+    if backend == "native" and not _NATIVE_OK:
+        pytest.skip(_NATIVE_SKIP_REASON)
+
+    # A. Explicit fPropTcpSpeed in MANUAL + mode change stop + overspeed debounce
+    proc, sock = _start_server(backend, tmp_path, born_latched=0)
+    try:
+        p1 = _sample_protocol_payload(1, born_latched=False)
+        sock.sendall(frame_payload_with_crc(p1))
+        r1 = _recv_line(sock)
+        assert r1["ok"] is True and r1["eState"] == 0 and r1["fManualScale"] == pytest.approx(1.0)
+
+        p2 = _sample_stage3_payload(2, born_latched=False)
+        p2["bStart"] = True
+        sock.sendall(frame_payload_with_crc(p2))
+        r2 = _recv_line(sock)
+        assert r2["eState"] == 1 and r2["bMotionEnable"] is True
+
+        # Switch AUTO -> MANUAL while RUNNING -> stops to READY without latch
+        p3 = _sample_stage3_payload(3, born_latched=False)
+        p3["bModeAuto"] = False
+        p3["bModeManual"] = True
+        p3["bStart"] = False
+        sock.sendall(frame_payload_with_crc(p3))
+        r3 = _recv_line(sock)
+        assert r3["eState"] == 0 and r3["bMotionEnable"] is False and r3["bLatched"] is False
+
+        # Start rising edge in MANUAL with fPropTcpSpeed = 0.50 -> fManualScale = 0.50
+        p4 = _sample_stage3_payload(4, born_latched=False)
+        p4["bModeAuto"] = False
+        p4["bModeManual"] = True
+        p4["bStart"] = True
+        p4["fPropTcpSpeed"] = 0.50
+        sock.sendall(frame_payload_with_crc(p4))
+        r4 = _recv_line(sock)
+        assert r4["eState"] == 1 and r4["bMotionEnable"] is True
+        assert r4["fManualScale"] == pytest.approx(0.50, abs=1e-12)
+        assert r4["fSpeedScale"] == pytest.approx(0.50, abs=1e-12)
+
+        # Measured fTcpSpeed = 0.30 (>0.26) rides 25 ticks, latches bit 2097152 on tick 26
+        seq = 5
+        for tick_idx in range(26):
+            pt = _sample_stage3_payload(seq, born_latched=False)
+            pt["fNowMono"] = (seq - 1) * 0.002
+            pt["fSensorStampA"] = pt["fNowMono"]
+            pt["fSensorStampB"] = pt["fNowMono"]
+            pt["nSeq"] = seq
+            pt["bModeAuto"] = False
+            pt["bModeManual"] = True
+            pt["fPropTcpSpeed"] = 0.50
+            pt["fTcpSpeed"] = 0.30
+            sock.sendall(frame_payload_with_crc(pt))
+            rt = _recv_line(sock)
+            if tick_idx < 25:
+                assert rt["bLatched"] is False
+                assert (int(rt["nFaultCode"]) & 2097152) == 0
+            else:
+                assert rt["bLatched"] is True
+                assert rt["eState"] == 3
+                assert (int(rt["nFaultCode"]) & 2097152) != 0
+            seq += 1
+
+        sock.sendall(b'{"cmd":"shutdown"}\n')
+        sock.close()
+        assert proc.wait(timeout=2.0) == 0
+    finally:
+        if sock.fileno() >= 0:
+            sock.close()
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait(timeout=1.0)
+
+    # B. Invalid parameter checks: non-unit plane normal, negative margin, negative TCP speeds
+    cases = [
+        {"bEnableSafetyPlanes": True, "fPlaneNormalX": 2.0, "fPlaneNormalY": 0.0, "fPlaneNormalZ": 0.0},
+        {"bEnableSafetyPlanes": True, "fPlaneNormalX": 0.0, "fPlaneNormalY": 0.0, "fPlaneNormalZ": 0.0},
+        {"bEnableSafetyPlanes": True, "fPlaneMarginM": -0.1},
+        {"fTcpSpeed": -0.01},
+        {"fPropTcpSpeed": -0.01},
+        {"fPropTcpSpeed": encode_float_json(float("nan"))},
+    ]
+    for idx, overrides in enumerate(cases):
+        case_dir = tmp_path / f"case_{idx}"
+        case_dir.mkdir(parents=True, exist_ok=True)
+        proc, sock = _start_server(backend, case_dir, born_latched=0)
+        try:
+            payload = _sample_stage3_payload(1, born_latched=False)
+            payload.update(overrides)
+            sock.sendall(frame_payload_with_crc(payload))
+            resp = _recv_line(sock)
+            assert resp["ok"] is True
+            assert resp["bLatched"] is True
+            assert resp["eState"] == 3
+            assert (int(resp["nFaultCode"]) & 1048576) != 0, f"failed for {overrides}"
+            sock.sendall(b'{"cmd":"shutdown"}\n')
+            sock.close()
+            assert proc.wait(timeout=2.0) == 0
+        finally:
+            if sock.fileno() >= 0:
+                sock.close()
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait(timeout=1.0)
+
+
 def test_stage2_files_typography_and_hygiene() -> None:
     targets = [
         PROJECT_ROOT / "challenge" / "plc" / "native" / ".gitignore",
         PROJECT_ROOT / "challenge" / "plc" / "native" / "build_plc.sh",
         PROJECT_ROOT / "challenge" / "plc" / "native" / "plc_server.cpp",
         PROJECT_ROOT / "challenge" / "plc" / "closed_loop_sim.py",
+        PROJECT_ROOT / "challenge" / "plc" / "safety" / "SAFETY-APP.md",
+        PROJECT_ROOT / "challenge" / "plc" / "safety" / "STANDARDS-COMPLIANCE.md",
         PROJECT_ROOT / "challenge" / "plc" / "README.md",
         PROJECT_ROOT / "challenge" / "README.md",
         Path(__file__).resolve(),
     ]
-    extra_b64 = ("XGJoeWRyb2dlblxi", "XGJuZW9uXGI=", "XGJvcHVzXGI=")
+    extra_b64 = ("XGJoeWRyb2dlblxi", "XGJuZW9uXGI=", "XGJvcHVzXGI=", "ZGVlcCByZXNlYXJjaA==")
     denylist = DENYLIST_PATTERNS + tuple(
         base64.b64decode(item).decode("utf-8") for item in extra_b64
     )

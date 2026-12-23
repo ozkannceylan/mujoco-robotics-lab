@@ -154,14 +154,14 @@ log(event.to_dict())           # state, reasons, distances, permissions
 
 ## Optional PLC / TwinSAFE Layer (`challenge/plc/`)
 
-[`challenge/plc/`](plc/README.md) provides a TwinCAT-style IEC 61131-3 Structured Text (`ST`) behavioral stand-in (`GVL_IO.st`, `FB_ESTOP1.st`, `FB_SpeedAndSensorMonitor.st`, `MAIN.st`), an executable Python ST interpreter (`st_interpreter.py`), a compiled C++ native runtime (`native/plc_server.cpp` + `native/build_plc.sh` via STruC++ and `g++`), a live closed-loop MuJoCo <-> PLC coupling runner (`closed_loop_sim.py`), a tick-by-tick parity runner (`parity_runner.py`), an optional `pyads` ADS bridge (`ads_bridge.py`), and a TE9000 / EL6910 safety application specification ([`SAFETY-APP.md`](plc/safety/SAFETY-APP.md)).
+[`challenge/plc/`](plc/README.md) provides a TwinCAT-style IEC 61131-3 Structured Text (`ST`) behavioral stand-in (`GVL_IO.st`, `FB_ESTOP1.st`, `FB_SpeedAndSensorMonitor.st`, `MAIN.st`), an executable Python ST interpreter (`st_interpreter.py`), a compiled C++ native runtime (`native/plc_server.cpp` + `native/build_plc.sh` via STruC++ and `g++`), a live closed-loop MuJoCo <-> PLC coupling runner (`closed_loop_sim.py`), a tick-by-tick parity runner (`parity_runner.py`), an optional `pyads` ADS bridge (`ads_bridge.py`), a TE9000 / EL6910 safety application specification ([`SAFETY-APP.md`](plc/safety/SAFETY-APP.md)), and a primary-source standards compliance matrix ([`STANDARDS-COMPLIANCE.md`](plc/safety/STANDARDS-COMPLIANCE.md)).
 
 ```
 +------------------------------------+      Unix Socket (NDJSON + CRC-32)      +-----------------------------------+
 | Host Process (closed_loop_sim.py)  |  ====================================>  | PLC Subprocess (single client)    |
-|  - MuJoCo UR5e scene (500 Hz)      |    seq, sim_time_s, 23 GVL_IO inputs    |  - native: plc_runtime (C++17)    |
+|  - MuJoCo UR5e scene (500 Hz)      |    seq, sim_time_s, 55 GVL_IO inputs    |  - native: plc_runtime (C++17)    |
 |  - ObstacleMonitor + Pinocchio     |  <====================================  |  - interpreter: st_interpreter.py |
-|  - b3_constraints hold/motion ctrl |    seq, bMotionEnable, fSpeedScale,     |  - Fail-safe latch on bad framing |
+|  - mj_jacSite TCP + SHA-256 log    |    seq, bMotionEnable, fSpeedScale,     |  - Fail-safe latch on bad framing |
 |  - 0.2 s watchdog fail-safe latch  |    eState, nMode, bLatched, crc32       |                                   |
 +------------------------------------+                                         +-----------------------------------+
 ```
@@ -172,23 +172,29 @@ log(event.to_dict())           # state, reasons, distances, permissions
   .venv/bin/python challenge/plc/closed_loop_sim.py --all --backend native
   .venv/bin/python challenge/plc/closed_loop_sim.py --all --backend interpreter --crosscheck
   ```
-- **Closed-loop results (CL01-CL09, 500 Hz UR5e MuJoCo, `--born-latched 1`):**
+- **Closed-loop results (CL01-CL15, 500 Hz UR5e MuJoCo, `--born-latched 1`):**
 
   | Scenario | Status | Fault->Hold | Standstill | Min person sep | Min obs clr | Notes |
   |---|---|---|---|---|---|---|
   | `CL01_power_on_born_latched` | PASS | n/a | n/a | 2.5099 m | 0.1214 m | Start alone rejected; Ack+Start moves |
-  | `CL02_estop_stop_and_no_autorestart` | PASS | 1 tick | 8.0 ms | 2.5098 m | 0.1214 m | `bKinHazard := TRUE` external stop; PLC latches HOLD; >=120 ticks halted |
-  | `CL03_ssm_warning_35pct_and_protective_stop` | PASS | 1 tick | 6.0 ms | 0.5600 m | 0.1214 m | `S=0.73 m`; warn speed 0.212 <= 0.221 rad/s |
+  | `CL02_estop_stop_and_no_autorestart` | PASS | 1 tick | 8.0 ms | 2.5098 m | 0.1214 m | Dual-channel `bEstopChA/B=FALSE` (bit 8192); >=120 ticks halted |
+  | `CL03_ssm_warning_35pct_and_protective_stop` | PASS | 1 tick | 6.0 ms | 0.5600 m | 0.1214 m | `S=0.73 m`; warn speed 0.210 <= 0.221 rad/s |
   | `CL04_dual_channel_discrepancy` | PASS | 1 tick | 8.0 ms | 1.8099 m | 0.1214 m | Distance (`>0.15 m`) and stamp (`>0.02 s`) faults |
   | `CL05_sensor_staleness_frozen_nan_inf` | PASS | 20 ticks (frozen) | 8.0 ms | 2.5099 m | 0.1214 m | Frozen (>0.04 s), missed HB (>=2), NaN, Inf, out-of-range |
-  | `CL06_obstacle_clearance_and_joint_limit` | PASS | 1 tick | 14.0 ms | 2.3201 m | 0.0440 m | Obstacle look-ahead, `wrist_3` limit, >1.10x overspeed |
+  | `CL06_obstacle_clearance_and_joint_limit` | PASS | 1 tick | 14.0 ms | 2.3201 m | 0.0439 m | Obstacle look-ahead, `wrist_3` limit, >1.10x overspeed |
   | `CL07_reset_auth_antireplay_and_stuck_buttons` | PASS | n/a | n/a | 0.5099 m | 0.1214 m | Auth, anti-replay `seq`, active hazard, stuck Ack/Start |
   | `CL08_plc_crash_timeout_and_corrupt_frame` | PASS | 1 tick | 8.0 ms | 2.5098 m | 0.1214 m | `SIGKILL`, `SIGSTOP` timeout, corrupt CRC32, wrong `seq` |
-  | `CL09_dual_backend_crosscheck` | PASS | 20 ticks | 14.0 ms | 0.5099 m | 0.0440 m | 12,751 paired ticks (CL01-CL07), 0 mismatches, `max |dq|=0.00e+00` |
+  | `CL10_dynamic_ssm_iso13855_fast_breach` | PASS | 1 tick | 8.0 ms | 0.9598 m | 0.1214 m | `max Sp=1.2318 m` (vs 0.73 m), `vr_peak=0.3061 m/s`; fast breach |
+  | `CL11_mode_selector_and_enabling_device` | PASS | 1 tick | 12.0 ms | 2.5097 m | 0.1214 m | 0/2-of-3 mode fault; `AUTO->MANUAL` stop; PLC `fManualScale` (`0.4901..0.4902`), TCP `0.2500 <= 0.25 m/s`; overspeed debounce; enabling pos 1/3 |
+  | `CL12_separate_stops_and_standstill_drift` | PASS | 1 tick | 8.0 ms | 2.5098 m | 0.1214 m | E-stop A/B, protective stop, normal stop (no latch), standstill drift & Ack+Start recovery |
+  | `CL13_cartesian_safety_plane` | PASS | 1 tick | 8.0 ms | 2.5098 m | 0.1214 m | Plane `x=-0.25 m`; `min_signed_dist=0.0706 m (>0)`; `min_tcp_x=-0.1794 m` |
+  | `CL14_fsoe_comms_loss` | PASS | 1 tick | 8.0 ms | 2.5099 m | 0.1214 m | FSoE link drop, comm error, watchdog expiry; requires Ack+Start |
+  | `CL15_safety_event_log_integrity` | PASS | 1 tick | 8.0 ms | 2.5099 m | 0.1214 m | `verified_11_records` SHA-256 JSONL; 1-byte tamper & first/middle line deletions fail; last-line deletion needs external anchor |
+  | `CL09_dual_backend_crosscheck` | PASS | 20 ticks | 14.0 ms | 0.5099 m | 0.0439 m | 23,474 paired ticks (CL01-CL07 & CL10-CL14), 0 mismatches, `max |dq|=0.00e+00` |
 
 - **Verified here:**
   - The ST interpreter parses and executes the real `.st` files across all 15,522 ticks of the 8 committed MuJoCo replay scenarios (0 mismatches, after verifying SHA-256 byte identity against `logs/*.csv`), 8 dedicated fault/edge tests (`S1`-`S8`), ST mutation tests, and mocked `pyads` ADS contract tests.
-  - All 4 `.st` files compile via STruC++ `1.0.0` + `g++ 14.2.0` into `native/build/plc_runtime`, pass `ironplcc check --dialect twincat` and `st_review.py` with 0 high-severity findings, and pass live closed-loop scenarios CL01-CL09 (`0` uncommanded restarts, `0` MuJoCo contacts).
+  - All 4 `.st` files compile via STruC++ `1.0.0` + `g++ 14.2.0` into `native/build/plc_runtime`, pass `ironplcc check --dialect twincat` and `st_review.py` with 0 high-severity findings, and pass live closed-loop scenarios CL01-CL15 (`0` uncommanded restarts, `0` MuJoCo contacts).
 - **Honest scope and not-verified boundaries:**
   - **Non-safety-rated stand-in only:** Per IEC 61131-3 / TwinSAFE practice, standard PLC code never fulfills a safety function. No PL, Category, SIL, or PFH claim is made; on a real cell, the certified TwinSAFE application on the EL6910 owns the safety decision and the standard PLC only observes and reacts.
   - **MuJoCo/Pinocchio geometry stays in Python:** Obstacle clearance, self-collision, and joint-limit look-ahead are passed into ST via explicit `bKinHazard` / `bKinWarning` inputs.

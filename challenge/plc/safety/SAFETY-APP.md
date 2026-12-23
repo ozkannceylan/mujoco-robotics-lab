@@ -1,7 +1,7 @@
 # TE9000 / EL6910 TwinSAFE Safety Application Specification
 
 > **Honesty and Safety Boundary Notice:**
-> - **No safety rating:** Nothing in `challenge/plc/` is safety-rated or certified. No Performance Level (PL), Category, SIL, or PFH claim is made.
+> - **No safety rating:** Nothing in `challenge/plc/` is safety-rated or certified. No Performance Level (PL), Category, SIL, or PFH claim is made. See [`STANDARDS-COMPLIANCE.md`](STANDARDS-COMPLIANCE.md) for the primary-source standards, Machinery Regulation (EU) 2023/1230, and Beckhoff/UR5e certificate matrix.
 > - **TE9100 simulator status:** Beckhoff TE9100 TwinSAFE Logic Simulator remains listed as *"product announcement | estimated market release on request"* on the Beckhoff product page (verified Dec 2026).
 > - **Not executed here:** No TwinCAT XAE build, no `.splc` Safety Editor project, no live ADS runtime run, and no real EL6910 / FSoE hardware test was executed in this Linux environment.
 > - **Standard PLC vs TwinSAFE boundary:** Per IEC 61131-3 / TwinCAT practice, standard PLC code must never be presented as fulfilling a safety function. The `.st` files under `challenge/plc/twincat/` are a **non-safety-rated behavioral stand-in model** mirroring the supervisory logic of `challenge/safety_gate.py`. On a real UR5e cell, the certified TwinSAFE application running on the **EL6910** owns every safety decision, and the standard PLC only observes status signals and sequences non-safety motion requests.
@@ -120,7 +120,8 @@ All block names, chapter numbers, and pin names below are taken from the officia
 
 | Artifact / Check | Status | Details |
 |---|---|---|
-| IEC 61131-3 ST stand-in (`twincat/*.st`) | **Verified (behavioral)** | Checked with `ironplcc check --dialect twincat` (IronPLC `0.241.0`; the bytecode compile step is not supported by IronPLC for array indexing here), compiled to C++ with STruC++ `1.0.0`, reviewed with `st_review.py`, and executed across all 15,522 ticks of the 8 MuJoCo logs + S1-S8 + mutation checks |
+| IEC 61131-3 ST stand-in (`twincat/*.st`) | **Verified (behavioral)** | Checked with `ironplcc check --dialect twincat` (IronPLC `0.241.0`; bytecode compile is not supported by IronPLC for array indexing here), compiled to C++ with STruC++ `1.0.0` + `g++ 14.2.0`, reviewed with `st_review.py` (`0` high, `2` medium, `0` low), executed across 15,522 replay ticks + S1-S8 + 2 mutations, and verified live in 500 Hz MuJoCo (`CL01`-`CL15`, `23,474` paired crosscheck ticks in `CL09`, `0` mismatches) |
+| Primary-source standards matrix | **Documented** | See [`STANDARDS-COMPLIANCE.md`](STANDARDS-COMPLIANCE.md) for EU 2023/1230, ISO 10218-1/-2:2025, ISO 13855:2024, Beckhoff/UR5e certificates, and verification boundaries |
 | TE9000 `.splc` Safety Editor build | **Not run** | No Windows TwinCAT XAE / TE9000 installation on this Linux host |
 | TE9100 TwinSAFE Logic Simulator | **Not run** | Still *"product announcement | estimated market release on request"* (Dec 2026) |
 | EL6910 / EL1904 / EL2904 FSoE hardware | **Not run** | No physical safety PLC or EtherCAT bus attached |

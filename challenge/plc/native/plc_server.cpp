@@ -596,8 +596,90 @@ struct PlcRequest {
     bool bOperatorTokenValid = false;
     int32_t nResetSeq = 0;
     bool bBypassRequest = false;
+
+    // Stage 3 optional inputs (safe legacy defaults when omitted)
+    double fStopTimeSec = 0.25;
+    double fUpstreamDelaySec = 0.0;
+    double fEnvelopeOverrunM = 0.0;
+    double fRobotApproachSpeed = 0.0;
+
+    bool bModeAuto = true;
+    bool bModeManual = false;
+    bool bModeRemote = false;
+    int32_t nEnablingPos = 1;
+    double fTcpSpeed = 0.0;
+    double fPropTcpSpeed = 0.0;
+
+    bool bEstopChA = true;
+    bool bEstopChB = true;
+    bool bProtectiveStop = false;
+    bool bNormalStop = false;
+    bool bMonitorStandstill = false;
+    double fStandstillDriftMaxRad = 0.05;
+
+    bool bEnableSafetyPlanes = false;
+    double fTcpX = 0.0;
+    double fTcpY = 0.0;
+    double fTcpZ = 0.0;
+    double fTcpVx = 0.0;
+    double fTcpVy = 0.0;
+    double fTcpVz = 0.0;
+    double fPlaneNormalX = 0.0;
+    double fPlaneNormalY = 0.0;
+    double fPlaneNormalZ = 1.0;
+    double fPlaneOffset = -10.0;
+    double fPlaneMarginM = 0.0;
+
+    bool bFsoeConnOk = true;
+    int32_t nFsoeComErr = 0;
+    double fFsoeWatchdogAge = 0.0;
+    double fFsoeWatchdogMax = 0.1;
+
     uint32_t crc32 = 0;
 };
+
+bool get_opt_double(const std::map<std::string, JsonValue>& obj, const char* key, double& out, std::string& err) {
+    auto it = obj.find(key);
+    if (it == obj.end()) {
+        return true;
+    }
+    if (!extract_double(it->second, out)) {
+        err = std::string("wrong_type:") + key;
+        return false;
+    }
+    return true;
+}
+
+bool get_opt_bool(const std::map<std::string, JsonValue>& obj, const char* key, bool& out, std::string& err) {
+    auto it = obj.find(key);
+    if (it == obj.end()) {
+        return true;
+    }
+    if (it->second.kind != JsonValue::Kind::Bool) {
+        err = std::string("wrong_type:") + key;
+        return false;
+    }
+    out = it->second.bool_val;
+    return true;
+}
+
+bool get_opt_dint(const std::map<std::string, JsonValue>& obj, const char* key, int32_t& out, std::string& err) {
+    auto it = obj.find(key);
+    if (it == obj.end()) {
+        return true;
+    }
+    if (it->second.kind != JsonValue::Kind::Int || !it->second.is_int) {
+        err = std::string("wrong_type:") + key;
+        return false;
+    }
+    int64_t v = it->second.int_val;
+    if (v < std::numeric_limits<int32_t>::min() || v > std::numeric_limits<int32_t>::max()) {
+        err = std::string("int32_range:") + key;
+        return false;
+    }
+    out = static_cast<int32_t>(v);
+    return true;
+}
 
 bool is_known_request_key(const std::string& k) {
     static const char* const kAllowed[] = {
@@ -609,7 +691,16 @@ bool is_known_request_key(const std::string& k) {
         "afJointPos", "afJointVel",
         "bBiasFinite", "bPropCmdFinite", "bKinHazard", "bKinWarning",
         "bStart", "bAck", "bOperatorIsHuman", "bOperatorTokenValid",
-        "nResetSeq", "bBypassRequest"
+        "nResetSeq", "bBypassRequest",
+        "fStopTimeSec", "fUpstreamDelaySec", "fEnvelopeOverrunM", "fRobotApproachSpeed",
+        "bModeAuto", "bModeManual", "bModeRemote", "nEnablingPos", "fTcpSpeed", "fPropTcpSpeed",
+        "bEstopChA", "bEstopChB", "bProtectiveStop", "bNormalStop",
+        "bMonitorStandstill", "fStandstillDriftMaxRad",
+        "bEnableSafetyPlanes", "fTcpX", "fTcpY", "fTcpZ",
+        "fTcpVx", "fTcpVy", "fTcpVz",
+        "fPlaneNormalX", "fPlaneNormalY", "fPlaneNormalZ",
+        "fPlaneOffset", "fPlaneMarginM",
+        "bFsoeConnOk", "nFsoeComErr", "fFsoeWatchdogAge", "fFsoeWatchdogMax"
     };
     for (const char* name : kAllowed) {
         if (k == name) {
@@ -659,6 +750,39 @@ bool parse_plc_request(const std::map<std::string, JsonValue>& obj, PlcRequest& 
     if (!get_bool(obj, "bOperatorTokenValid", req.bOperatorTokenValid, err)) return false;
     if (!get_dint(obj, "nResetSeq", req.nResetSeq, err)) return false;
     if (!get_bool(obj, "bBypassRequest", req.bBypassRequest, err)) return false;
+
+    if (!get_opt_double(obj, "fStopTimeSec", req.fStopTimeSec, err)) return false;
+    if (!get_opt_double(obj, "fUpstreamDelaySec", req.fUpstreamDelaySec, err)) return false;
+    if (!get_opt_double(obj, "fEnvelopeOverrunM", req.fEnvelopeOverrunM, err)) return false;
+    if (!get_opt_double(obj, "fRobotApproachSpeed", req.fRobotApproachSpeed, err)) return false;
+    if (!get_opt_bool(obj, "bModeAuto", req.bModeAuto, err)) return false;
+    if (!get_opt_bool(obj, "bModeManual", req.bModeManual, err)) return false;
+    if (!get_opt_bool(obj, "bModeRemote", req.bModeRemote, err)) return false;
+    if (!get_opt_dint(obj, "nEnablingPos", req.nEnablingPos, err)) return false;
+    if (!get_opt_double(obj, "fTcpSpeed", req.fTcpSpeed, err)) return false;
+    if (!get_opt_double(obj, "fPropTcpSpeed", req.fPropTcpSpeed, err)) return false;
+    if (!get_opt_bool(obj, "bEstopChA", req.bEstopChA, err)) return false;
+    if (!get_opt_bool(obj, "bEstopChB", req.bEstopChB, err)) return false;
+    if (!get_opt_bool(obj, "bProtectiveStop", req.bProtectiveStop, err)) return false;
+    if (!get_opt_bool(obj, "bNormalStop", req.bNormalStop, err)) return false;
+    if (!get_opt_bool(obj, "bMonitorStandstill", req.bMonitorStandstill, err)) return false;
+    if (!get_opt_double(obj, "fStandstillDriftMaxRad", req.fStandstillDriftMaxRad, err)) return false;
+    if (!get_opt_bool(obj, "bEnableSafetyPlanes", req.bEnableSafetyPlanes, err)) return false;
+    if (!get_opt_double(obj, "fTcpX", req.fTcpX, err)) return false;
+    if (!get_opt_double(obj, "fTcpY", req.fTcpY, err)) return false;
+    if (!get_opt_double(obj, "fTcpZ", req.fTcpZ, err)) return false;
+    if (!get_opt_double(obj, "fTcpVx", req.fTcpVx, err)) return false;
+    if (!get_opt_double(obj, "fTcpVy", req.fTcpVy, err)) return false;
+    if (!get_opt_double(obj, "fTcpVz", req.fTcpVz, err)) return false;
+    if (!get_opt_double(obj, "fPlaneNormalX", req.fPlaneNormalX, err)) return false;
+    if (!get_opt_double(obj, "fPlaneNormalY", req.fPlaneNormalY, err)) return false;
+    if (!get_opt_double(obj, "fPlaneNormalZ", req.fPlaneNormalZ, err)) return false;
+    if (!get_opt_double(obj, "fPlaneOffset", req.fPlaneOffset, err)) return false;
+    if (!get_opt_double(obj, "fPlaneMarginM", req.fPlaneMarginM, err)) return false;
+    if (!get_opt_bool(obj, "bFsoeConnOk", req.bFsoeConnOk, err)) return false;
+    if (!get_opt_dint(obj, "nFsoeComErr", req.nFsoeComErr, err)) return false;
+    if (!get_opt_double(obj, "fFsoeWatchdogAge", req.fFsoeWatchdogAge, err)) return false;
+    if (!get_opt_double(obj, "fFsoeWatchdogMax", req.fFsoeWatchdogMax, err)) return false;
     return true;
 }
 
@@ -668,11 +792,18 @@ std::string build_response_json(
     int64_t seq,
     int scan_hz,
     bool bDualChannelFault,
+    bool bFsoeFault,
     bool bLatched,
     bool bMotionEnable,
+    bool bSafetyPlaneFault,
+    bool bStandstillDriftFault,
     bool bZoneBreach,
     bool bZoneWarning,
     int32_t eState,
+    double fDynamicStopDistM,
+    double fDynamicWarnDistM,
+    double fManualScale,
+    double fPlaneSignedDistM,
     double fProtectiveDistS,
     double fSpeedScale,
     uint32_t nFaultCode,
@@ -682,15 +813,22 @@ std::string build_response_json(
     // Keys sorted alphabetically to match Python canonical JSON format.
     std::ostringstream oss;
     oss << "{\"bDualChannelFault\":" << (bDualChannelFault ? "true" : "false")
+        << ",\"bFsoeFault\":" << (bFsoeFault ? "true" : "false")
         << ",\"bLatched\":" << (bLatched ? "true" : "false")
         << ",\"bMotionEnable\":" << (bMotionEnable ? "true" : "false")
+        << ",\"bSafetyPlaneFault\":" << (bSafetyPlaneFault ? "true" : "false")
+        << ",\"bStandstillDriftFault\":" << (bStandstillDriftFault ? "true" : "false")
         << ",\"bZoneBreach\":" << (bZoneBreach ? "true" : "false")
         << ",\"bZoneWarning\":" << (bZoneWarning ? "true" : "false")
         << ",\"eState\":" << eState;
     if (!ok) {
         oss << ",\"error\":" << json_escape(error_reason);
     }
-    oss << ",\"fProtectiveDistS\":" << format_double(fProtectiveDistS)
+    oss << ",\"fDynamicStopDistM\":" << format_double(fDynamicStopDistM)
+        << ",\"fDynamicWarnDistM\":" << format_double(fDynamicWarnDistM)
+        << ",\"fManualScale\":" << format_double(fManualScale)
+        << ",\"fPlaneSignedDistM\":" << format_double(fPlaneSignedDistM)
+        << ",\"fProtectiveDistS\":" << format_double(fProtectiveDistS)
         << ",\"fSpeedScale\":" << format_double(fSpeedScale)
         << ",\"nFaultCode\":" << nFaultCode
         << ",\"nMode\":" << nMode
@@ -716,11 +854,18 @@ std::string build_failsafe_error_response(int64_t seq, int scan_hz, const std::s
         seq,
         scan_hz,
         false,  // bDualChannelFault
+        false,  // bFsoeFault
         true,   // bLatched
         false,  // bMotionEnable
+        false,  // bSafetyPlaneFault
+        false,  // bStandstillDriftFault
         false,  // bZoneBreach
         false,  // bZoneWarning
         3,      // eState: HALTED_WAIT_HUMAN
+        0.73,   // fDynamicStopDistM
+        1.23,   // fDynamicWarnDistM
+        1.0,    // fManualScale
+        10.0,   // fPlaneSignedDistM
         0.73,   // fProtectiveDistS
         0.0,    // fSpeedScale
         0,      // nFaultCode
@@ -834,25 +979,37 @@ int main(int argc, char** argv) {
             unix_path = need_val("--socket");
         } else if (arg == "--port") {
             const char* val = need_val("--port");
+            errno = 0;
             char* endp = nullptr;
             long p = std::strtol(val, &endp, 10);
-            if (endp == val || *endp != '\0' || p <= 0 || p > 65535) {
+            if (errno == ERANGE || endp == val || *endp != '\0' || p <= 0 || p > 65535 ||
+                std::isspace(static_cast<unsigned char>(val[0]))) {
                 std::fprintf(stderr, "--port must be in 1..65535\n");
                 return 2;
             }
             tcp_port = static_cast<int>(p);
         } else if (arg == "--born-latched") {
-            born_latched_cli = std::atoi(need_val("--born-latched"));
-            if (born_latched_cli != 0 && born_latched_cli != 1) {
+            const char* val = need_val("--born-latched");
+            errno = 0;
+            char* endp = nullptr;
+            long bl = std::strtol(val, &endp, 10);
+            if (errno == ERANGE || endp == val || *endp != '\0' || (bl != 0 && bl != 1) ||
+                std::isspace(static_cast<unsigned char>(val[0]))) {
                 std::fprintf(stderr, "--born-latched must be 0 or 1\n");
                 return 2;
             }
+            born_latched_cli = static_cast<int>(bl);
         } else if (arg == "--scan-hz") {
-            scan_hz = std::atoi(need_val("--scan-hz"));
-            if (scan_hz <= 0) {
-                std::fprintf(stderr, "--scan-hz must be > 0\n");
+            const char* val = need_val("--scan-hz");
+            errno = 0;
+            char* endp = nullptr;
+            long hz = std::strtol(val, &endp, 10);
+            if (errno == ERANGE || endp == val || *endp != '\0' || hz <= 0 || hz > 1000000 ||
+                std::isspace(static_cast<unsigned char>(val[0]))) {
+                std::fprintf(stderr, "--scan-hz must be in 1..1000000\n");
                 return 2;
             }
+            scan_hz = static_cast<int>(hz);
         } else if (arg == "--ready-file") {
             ready_file = need_val("--ready-file");
         } else if (arg == "-h" || arg == "--help") {
@@ -1036,6 +1193,39 @@ int main(int argc, char** argv) {
         strucpp::NRESETSEQ.write(req.nResetSeq);
         strucpp::BBYPASSREQUEST.write(req.bBypassRequest);
 
+        strucpp::FSTOPTIMESEC.write(req.fStopTimeSec);
+        strucpp::FUPSTREAMDELAYSEC.write(req.fUpstreamDelaySec);
+        strucpp::FENVELOPEOVERRUNM.write(req.fEnvelopeOverrunM);
+        strucpp::FROBOTAPPROACHSPEED.write(req.fRobotApproachSpeed);
+        strucpp::BMODEAUTO.write(req.bModeAuto);
+        strucpp::BMODEMANUAL.write(req.bModeManual);
+        strucpp::BMODEREMOTE.write(req.bModeRemote);
+        strucpp::NENABLINGPOS.write(req.nEnablingPos);
+        strucpp::FTCPSPEED.write(req.fTcpSpeed);
+        strucpp::FPROPTCPSPEED.write(req.fPropTcpSpeed);
+        strucpp::BESTOPCHA.write(req.bEstopChA);
+        strucpp::BESTOPCHB.write(req.bEstopChB);
+        strucpp::BPROTECTIVESTOP.write(req.bProtectiveStop);
+        strucpp::BNORMALSTOP.write(req.bNormalStop);
+        strucpp::BMONITORSTANDSTILL.write(req.bMonitorStandstill);
+        strucpp::FSTANDSTILLDRIFTMAXRAD.write(req.fStandstillDriftMaxRad);
+        strucpp::BENABLESAFETYPLANES.write(req.bEnableSafetyPlanes);
+        strucpp::FTCPX.write(req.fTcpX);
+        strucpp::FTCPY.write(req.fTcpY);
+        strucpp::FTCPZ.write(req.fTcpZ);
+        strucpp::FTCPVX.write(req.fTcpVx);
+        strucpp::FTCPVY.write(req.fTcpVy);
+        strucpp::FTCPVZ.write(req.fTcpVz);
+        strucpp::FPLANENORMALX.write(req.fPlaneNormalX);
+        strucpp::FPLANENORMALY.write(req.fPlaneNormalY);
+        strucpp::FPLANENORMALZ.write(req.fPlaneNormalZ);
+        strucpp::FPLANEOFFSET.write(req.fPlaneOffset);
+        strucpp::FPLANEMARGINM.write(req.fPlaneMarginM);
+        strucpp::BFSOECONNOK.write(req.bFsoeConnOk);
+        strucpp::NFSOECOMERR.write(req.nFsoeComErr);
+        strucpp::FFSOEWATCHDOGAGE.write(req.fFsoeWatchdogAge);
+        strucpp::FFSOEWATCHDOGMAX.write(req.fFsoeWatchdogMax);
+
         // Exactly one MAIN scan per accepted request.
         plc_main.run();
 
@@ -1045,11 +1235,18 @@ int main(int argc, char** argv) {
             req.seq,
             scan_hz,
             static_cast<bool>(strucpp::BDUALCHANNELFAULT.read()),
+            static_cast<bool>(strucpp::BFSOEFAULT.read()),
             static_cast<bool>(strucpp::BLATCHED.read()),
             static_cast<bool>(strucpp::BMOTIONENABLE.read()),
+            static_cast<bool>(strucpp::BSAFETYPLANEFAULT.read()),
+            static_cast<bool>(strucpp::BSTANDSTILLDRIFTFAULT.read()),
             static_cast<bool>(strucpp::BZONEBREACH.read()),
             static_cast<bool>(strucpp::BZONEWARNING.read()),
             static_cast<int32_t>(strucpp::ESTATE.read()),
+            static_cast<double>(strucpp::FDYNAMICSTOPDISTM.read()),
+            static_cast<double>(strucpp::FDYNAMICWARNDISTM.read()),
+            static_cast<double>(strucpp::FMANUALSCALE.read()),
+            static_cast<double>(strucpp::FPLANESIGNEDDISTM.read()),
             static_cast<double>(strucpp::FPROTECTIVEDISTS.read()),
             static_cast<double>(strucpp::FSPEEDSCALE.read()),
             static_cast<uint32_t>(strucpp::NFAULTCODE.read()),
