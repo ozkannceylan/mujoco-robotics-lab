@@ -1,7 +1,8 @@
-"""Comprehensive pytest suite for Drawerrr Safety Gate (>= 25 tests)."""
+"""Unit, regression, and closed-loop tests for the Drawerrr Safety Gate."""
 
 from __future__ import annotations
 
+import math
 from pathlib import Path
 import sys
 
@@ -15,7 +16,8 @@ if str(PROJECT_ROOT) not in sys.path:
 
 import b3_constraints  # noqa: E402
 import ur5e_common  # noqa: E402
-from challenge import replay_harness  # noqa: E402
+from challenge import render_frames, replay_harness, safety_gate  # noqa: E402
+from challenge.replay_harness import human  # noqa: E402
 from challenge.safety_gate import (  # noqa: E402
     FALLBACK_UR5E_XML,
     GateState,
@@ -30,10 +32,37 @@ from challenge.safety_gate import (  # noqa: E402
     SafetyConfig,
     SafetyGate,
     SensorFrame,
+    VELOCITY_LIMITS,
     compute_protective_distance,
     detect_model_kind,
     extract_servo_gains,
+    resolve_ur5e_scene_path,
 )
+
+DT = 0.002
+needs_menagerie = pytest.mark.skipif(
+    not resolve_ur5e_scene_path()[1], reason="Menagerie UR5e not fetched (tools/setup_env.sh)"
+)
+
+
+def _sensor(t: float, seq: int | None, *, person_dist: float = 2.5, **kwargs) -> SensorFrame:
+    """Build a healthy sensor frame at time ``t``; keyword arguments override fields."""
+    fields = dict(
+        q=Q_HOME.copy(), qd=np.zeros(NUM_JOINTS), person_dist=person_dist, sensor_stamp=t, seq=seq
+    )
+    fields.update(kwargs)
+    return SensorFrame(**fields)
+
+
+def _joint(index: int, value: float) -> np.ndarray:
+    """Return a joint vector with one non-zero entry."""
+    out = np.zeros(NUM_JOINTS)
+    out[index] = value
+    return out
+
+
+def _still() -> ProposedCmd:
+    return ProposedCmd(qd=np.zeros(NUM_JOINTS))
 
 
 def _running_gate(
@@ -49,9 +78,11 @@ def _running_gate(
         **cfg_kwargs,
     )
     gate = SafetyGate(cfg)
+    # Buttons must be seen released before a start edge counts.
+    gate.step(_sensor(-DT, 0), OperatorInput(), _still(), now_mono=-DT)
     _, ev = gate.step(
         SensorFrame(q=Q_HOME.copy(), qd=np.zeros(NUM_JOINTS), person_dist=2.5, sensor_stamp=0.0, seq=1),
-        OperatorInput(start=True),
+        human(start=True),
         ProposedCmd(qd=np.zeros(NUM_JOINTS)),
         now_mono=0.0,
     )
@@ -87,7 +118,8 @@ def test_obstacle_monitor_ur5e_xml_fallback_works() -> None:
     assert 0.05 < clr < 0.20
 
 
-def test_obstacle_monitor_lab4_raises_when_robotiq_missing() -> None:
+def test_obstacle_monitor_lab4_raises_when_robotiq_missing(monkeypatch, tmp_path) -> None:
+    monkeypatch.setattr(safety_gate, "ROBOTIQ_2F85_XML", tmp_path / "robotiq_2f85" / "2f85.xml")
     with pytest.raises(RuntimeError, match="robotiq_2f85"):
         ObstacleMonitor(backend="lab4")
 
@@ -308,7 +340,7 @@ def test_hazard_ack_same_tick_race_stays_halted() -> None:
     # Same tick: person still in zone (or re-intrudes) while operator pulses ack=True
     cmd, ev = gate.step(
         SensorFrame(q=Q_HOME.copy(), qd=np.zeros(NUM_JOINTS), person_dist=0.6, sensor_stamp=2 * dt, seq=3),
-        OperatorInput(ack=True),
+        human(ack=True),
         ProposedCmd(qd=np.array([0.5, 0, 0, 0, 0, 0])),
         now_mono=2 * dt,
     )
@@ -324,7 +356,7 @@ def test_stuck_ack_ignored_until_released_and_repressed() -> None:
     # Intrusion + ack pressed during hazard
     gate.step(
         SensorFrame(q=Q_HOME.copy(), qd=np.zeros(NUM_JOINTS), person_dist=0.4, sensor_stamp=t, seq=2),
-        OperatorInput(ack=True),
+        human(ack=True),
         ProposedCmd(qd=np.zeros(NUM_JOINTS)),
         now_mono=t,
     )
@@ -333,7 +365,7 @@ def test_stuck_ack_ignored_until_released_and_repressed() -> None:
         t += dt
         _, ev = gate.step(
             SensorFrame(q=Q_HOME.copy(), qd=np.zeros(NUM_JOINTS), person_dist=2.5, sensor_stamp=t, seq=s),
-            OperatorInput(ack=True),
+            human(ack=True),
             ProposedCmd(qd=np.zeros(NUM_JOINTS)),
             now_mono=t,
         )
@@ -354,7 +386,7 @@ def test_stuck_ack_ignored_until_released_and_repressed() -> None:
     t += dt
     _, ev_ok = gate.step(
         SensorFrame(q=Q_HOME.copy(), qd=np.zeros(NUM_JOINTS), person_dist=2.5, sensor_stamp=t, seq=9),
-        OperatorInput(ack=True),
+        human(ack=True),
         ProposedCmd(qd=np.zeros(NUM_JOINTS)),
         now_mono=t,
     )
@@ -383,7 +415,7 @@ def test_repeated_intrusion_halt_reset_cycle() -> None:
         t += dt
         _, ev_ack = gate.step(
             SensorFrame(q=Q_HOME.copy(), qd=np.zeros(NUM_JOINTS), person_dist=2.5, sensor_stamp=t, seq=seq),
-            OperatorInput(ack=True),
+            human(ack=True),
             ProposedCmd(qd=np.zeros(NUM_JOINTS)),
             now_mono=t,
         )
@@ -393,7 +425,7 @@ def test_repeated_intrusion_halt_reset_cycle() -> None:
         t += dt
         _, ev_run = gate.step(
             SensorFrame(q=Q_HOME.copy(), qd=np.zeros(NUM_JOINTS), person_dist=2.5, sensor_stamp=t, seq=seq),
-            OperatorInput(ack=False, start=True),
+            human(ack=False, start=True),
             ProposedCmd(qd=np.array([0.3, 0, 0, 0, 0, 0])),
             now_mono=t,
         )
@@ -405,7 +437,7 @@ def test_bypass_nonhuman_and_motion_while_latched_blocked() -> None:
     gate, dt = _running_gate()
     cmd1, ev1 = gate.step(
         SensorFrame(q=Q_HOME.copy(), qd=np.zeros(NUM_JOINTS), person_dist=2.5, sensor_stamp=dt, seq=2),
-        OperatorInput(bypass=True),
+        human(bypass=True),
         ProposedCmd(qd=np.array([0.5, 0, 0, 0, 0, 0])),
         now_mono=dt,
     )
@@ -470,6 +502,7 @@ def test_self_collision_trips_gate() -> None:
     assert not cmd.permitted
 
 
+@needs_menagerie
 def test_model_aware_hold_drift_servo_and_motor() -> None:
     # 1. Servo model (lab_scene.xml)
     mj_model, mj_data, _, model_kind = replay_harness.build_harness_scene()
@@ -537,24 +570,297 @@ def test_model_aware_hold_drift_servo_and_motor() -> None:
 
 
 # ---------------------------------------------------------------------------
-# End-to-End Closed-Loop Replay Scenario Tests (6 Scenarios)
+# Regression tests: each of these failed on the first version of the gate
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("scenario_name", list(replay_harness.SCENARIOS.keys()))
-def test_replay_scenario_passes_and_emits_csv(scenario_name: str) -> None:
-    metrics = replay_harness.SCENARIOS[scenario_name]()
-    assert metrics.passed, f"{scenario_name} failed: {metrics}"
-    csv_path = replay_harness.LOGS_DIR / f"{scenario_name}.csv"
-    assert csv_path.exists() and csv_path.stat().st_size > 1000
-    rows = replay_harness._read_csv_rows(csv_path)
-    assert np.isclose(
-        metrics.min_person_clearance_m,
-        min(float(r["person_dist"]) for r in rows),
-        atol=1e-6,
+def test_default_backend_does_not_depend_on_files_on_disk() -> None:
+    # tools/setup_env.sh also fetches the Robotiq gripper; that must not change
+    # which geometry the gate protects.
+    assert ObstacleMonitor().backend_name == "mjspec_fallback"
+
+
+@pytest.mark.parametrize("bad", [{"person_dist": math.nan}, {"q": np.full(NUM_JOINTS, np.nan)}])
+def test_corrupt_sensor_mid_motion_holds_current_pose_not_start_pose(bad: dict) -> None:
+    gate, _ = _running_gate()
+    q = Q_HOME.copy()
+    for k in range(1, 400):
+        q[0] = Q_HOME[0] + 0.002 * k
+        qd = _joint(0, 1.0)
+        gate.step(_sensor(k * DT, k + 1, q=q.copy(), qd=qd), OperatorInput(), ProposedCmd(qd=qd), k * DT)
+    fields = {"q": q.copy(), **bad}
+    cmd, ev = gate.step(_sensor(400 * DT, 401, **fields), OperatorInput(), _still(), 400 * DT)
+    assert ev.state == GateState.HALTED_WAIT_HUMAN.value
+    assert np.max(np.abs(cmd.q_des - q)) < 0.005
+
+
+@pytest.mark.parametrize("use_seq", [True, False])
+def test_frozen_stream_with_repeated_stamp_goes_stale(use_seq: bool) -> None:
+    gate, _ = _running_gate()
+    for k in range(1, 40):
+        # Packets keep arriving, but the source repeats its first stamp.
+        _, ev = gate.step(_sensor(0.0, 1 + k if use_seq else None), OperatorInput(), _still(), k * DT)
+    assert ev.state == GateState.HALTED_WAIT_HUMAN.value
+    assert "SENSOR_STALE" in ev.reasons
+
+
+def test_warning_zone_caps_speed_of_a_too_fast_proposal() -> None:
+    gate, dt = _running_gate()
+    cmd, ev = gate.step(
+        _sensor(dt, 2, person_dist=1.0), OperatorInput(), ProposedCmd(qd=_joint(0, 30.0)), dt
     )
-    assert np.isclose(
-        metrics.min_obstacle_clearance_m,
-        min(float(r["min_clearance"]) for r in rows),
-        atol=1e-6,
+    assert ev.state == GateState.WARNING_SLOWDOWN.value
+    assert cmd.qd[0] <= gate.config.warn_vel_scale * VELOCITY_LIMITS[0] + 1e-9
+
+
+def test_q_target_is_limited_and_checked_like_a_velocity() -> None:
+    q_near = Q_HOME + _joint(5, JOINT_LIMITS_UPPER[5] - 0.03 - Q_HOME[5])
+    toward_limit = ProposedCmd(qd=np.zeros(NUM_JOINTS), q_target=q_near + _joint(5, 0.02))
+    gate, dt = _running_gate()
+    cmd, ev = gate.step(_sensor(dt, 2, q=q_near), OperatorInput(), toward_limit, dt)
+    assert "JOINT_LIMIT_ABORT" in ev.reasons and not cmd.permitted
+
+    gate, dt = _running_gate()
+    nan_target = ProposedCmd(qd=np.zeros(NUM_JOINTS), q_target=np.full(NUM_JOINTS, np.nan))
+    cmd, ev = gate.step(_sensor(dt, 2), OperatorInput(), nan_target, dt)
+    assert "PROPOSED_CMD_NAN_INF" in ev.reasons and not cmd.permitted
+
+    gate, dt = _running_gate()
+    far = ProposedCmd(qd=np.zeros(NUM_JOINTS), q_target=Q_HOME + _joint(0, 1.0))
+    cmd, ev = gate.step(_sensor(dt, 2, person_dist=1.0), OperatorInput(), far, dt)
+    assert cmd.mode == "SLOW"
+    assert 0.0 < cmd.qd[0] <= gate.config.warn_vel_scale * VELOCITY_LIMITS[0] + 1e-9
+
+
+@pytest.mark.parametrize("override", [{"packet_received": False}, {"seq": 2}])
+def test_reset_needs_an_accepted_packet_showing_the_person_left(override: dict) -> None:
+    gate, dt = _running_gate()
+    gate.step(_sensor(dt, 2, person_dist=0.4), OperatorInput(), _still(), dt)
+    # A dropped or repeated packet claims the zone is clear while a human acks.
+    claim = _sensor(2 * dt, 3, person_dist=2.5)
+    for name, value in override.items():
+        setattr(claim, name, value)
+    _, ev = gate.step(claim, human(ack=True), _still(), 2 * dt)
+    assert ev.state == GateState.HALTED_WAIT_HUMAN.value
+    assert ev.person_dist == pytest.approx(0.4)
+
+
+def test_stuck_start_button_does_not_restart_after_reset() -> None:
+    gate, dt = _running_gate()
+    prop = ProposedCmd(qd=_joint(0, 0.3))
+    gate.step(_sensor(dt, 2, person_dist=0.4), human(start=True), prop, dt)
+    for k in range(2, 6):
+        cmd, ev = gate.step(_sensor(k * dt, k + 1), human(ack=True, start=True), prop, k * dt)
+        assert ev.state == GateState.READY.value and not cmd.permitted
+    gate.step(_sensor(6 * dt, 7), OperatorInput(), prop, 6 * dt)
+    cmd, ev = gate.step(_sensor(7 * dt, 8), human(start=True), prop, 7 * dt)
+    assert ev.state == GateState.RUNNING.value and cmd.permitted
+
+
+def test_start_held_at_power_up_does_not_start() -> None:
+    gate = SafetyGate(SafetyConfig(use_obstacle_monitor=False))
+    for k in range(5):
+        cmd, ev = gate.step(_sensor(k * DT, k), human(start=True), _still(), k * DT)
+        assert ev.state == GateState.READY.value and not cmd.permitted
+
+
+def test_stalled_control_loop_halts_instead_of_jumping() -> None:
+    gate, _ = _running_gate()
+    cmd, ev = gate.step(_sensor(1.0, 2), OperatorInput(), ProposedCmd(qd=_joint(0, 1.0)), 1.0)
+    assert ev.state == GateState.HALTED_WAIT_HUMAN.value
+    assert "LOOP_DEADLINE_MISSED" in ev.reasons
+    assert np.allclose(cmd.q_des, Q_HOME)
+
+
+@pytest.mark.parametrize(
+    "sensor_kwargs, prop",
+    [
+        ({"person_dist": None}, ProposedCmd(qd=np.zeros(NUM_JOINTS))),
+        ({"missed_heartbeats": math.nan}, ProposedCmd(qd=np.zeros(NUM_JOINTS))),
+        ({}, ProposedCmd(qd="not a vector")),
+    ],
+)
+def test_malformed_messages_latch_instead_of_raising(sensor_kwargs: dict, prop: ProposedCmd) -> None:
+    gate, dt = _running_gate()
+    cmd, ev = gate.step(_sensor(dt, 2, **sensor_kwargs), OperatorInput(), prop, dt)
+    assert ev.state == GateState.HALTED_WAIT_HUMAN.value
+    assert ev.reasons.startswith("INTERNAL_FAULT_")
+    assert cmd.mode == "HOLD" and np.all(np.isfinite(cmd.ctrl))
+    # A healthy next tick stays latched until a human resets it.
+    _, ev = gate.step(_sensor(2 * dt, 3), OperatorInput(), _still(), 2 * dt)
+    assert ev.state == GateState.HALTED_WAIT_HUMAN.value and ev.reset_ok
+    _, ev = gate.step(_sensor(3 * dt, 4), human(ack=True), _still(), 3 * dt)
+    assert ev.state == GateState.READY.value
+
+
+def test_unauthenticated_operator_input_cannot_start_or_reset() -> None:
+    gate, dt = _running_gate()
+    gate.step(_sensor(dt, 2, person_dist=0.4), OperatorInput(), _still(), dt)
+    _, ev = gate.step(_sensor(2 * dt, 3), OperatorInput(ack=True), _still(), 2 * dt)
+    assert ev.reject_reason == "NON_HUMAN_OPERATOR"
+    assert ev.state == GateState.HALTED_WAIT_HUMAN.value
+
+
+def test_floor_is_monitored() -> None:
+    reaching_down = Q_HOME.copy()
+    reaching_down[1], reaching_down[2] = -0.2, 0.6
+    monitor = ObstacleMonitor(include_table=True)
+    assert monitor.min_clearance(Q_HOME) > 0.08
+    assert monitor.min_clearance(reaching_down) < 0.0
+
+
+# ---------------------------------------------------------------------------
+# Look-ahead, configuration & interface consistency
+# ---------------------------------------------------------------------------
+
+
+def test_unsafe_action_is_blocked_before_the_arm_moves() -> None:
+    # Clear of every threshold now, but the proposed motion ends in an obstacle.
+    gate, dt = _running_gate(use_obstacle_monitor=True)
+    q = Q_HOME.copy()
+    q[0] = -2.75
+    slow, ev_slow = gate.step(_sensor(dt, 2, q=q), OperatorInput(), ProposedCmd(qd=_joint(0, 0.5)), dt)
+    assert ev_slow.min_clearance > gate.config.min_obstacle_clearance
+    assert slow.permitted
+    cmd, ev = gate.step(
+        _sensor(2 * dt, 3, q=q), OperatorInput(), ProposedCmd(qd=_joint(0, -3.0)), 2 * dt
     )
+    assert "OBSTACLE_PREDICTED_BREACH" in ev.reasons
+    assert "OBSTACLE_CLEARANCE_BREACH" not in ev.reasons
+    assert not cmd.permitted and np.allclose(cmd.qd, 0.0)
+
+
+def test_nan_clearance_counts_as_a_breach() -> None:
+    class BrokenMonitor:
+        backend_name = "broken"
+
+        def min_clearance(self, q, include_table=None) -> float:
+            return math.nan
+
+    gate = SafetyGate(SafetyConfig(), obstacle_monitor=BrokenMonitor())
+    _, ev = gate.step(_sensor(0.0, 1), OperatorInput(), _still(), 0.0)
+    assert ev.state == GateState.HALTED_WAIT_HUMAN.value
+    assert "OBSTACLE_CLEARANCE_BREACH" in ev.reasons
+
+
+def test_measured_overspeed_trips() -> None:
+    gate, dt = _running_gate()
+    qd = _joint(0, 1.2 * VELOCITY_LIMITS[0])
+    _, ev = gate.step(_sensor(dt, 2, qd=qd), OperatorInput(), _still(), dt)
+    assert "JOINT_OVERSPEED" in ev.reasons
+    assert ev.state == GateState.HALTED_WAIT_HUMAN.value
+
+
+@pytest.mark.parametrize(
+    "bad_config",
+    [
+        {"max_sensor_age": 0.05},  # with max_loop_dt, older than T_detect allows
+        {"t_stop": 0.0},
+        {"t_stop": math.nan},
+        {"warn_vel_scale": 1.5},
+        {"model_kind": "hydraulic"},
+        {"valid_operator_tokens": ("",)},
+    ],
+)
+def test_unsafe_configuration_is_rejected(bad_config: dict) -> None:
+    with pytest.raises(ValueError):
+        SafetyConfig(**bad_config)
+
+
+def test_robot_approach_speed_enlarges_protective_distance() -> None:
+    base = SafetyConfig()
+    moving = SafetyConfig(v_robot_approach=1.0)
+    extra = compute_protective_distance(1.6, moving) - compute_protective_distance(1.6, base)
+    assert extra == pytest.approx(base.t_detect + base.t_stop)
+
+
+def test_cached_self_collision_distance_matches_b3_constraints() -> None:
+    helper = safety_gate._PinocchioHelper()
+    for q in np.random.default_rng(0).uniform(-np.pi, np.pi, size=(20, NUM_JOINTS)):
+        assert helper.self_collision_distance(q) == pytest.approx(
+            b3_constraints.self_collision_score(q), abs=1e-9
+        )
+
+
+def test_obstacle_name_clash_is_rejected() -> None:
+    body = "shoulder_link" if resolve_ur5e_scene_path()[1] else "shoulder"
+    clash = safety_gate.ObstacleSpec(body, (0.5, 0.0, 0.5), (0.1, 0.1, 0.1))
+    with pytest.raises(ValueError, match=body):
+        ObstacleMonitor(obstacle_specs=(clash,))
+
+
+# ---------------------------------------------------------------------------
+# Closed-loop replay, log audit & rendering inputs
+# ---------------------------------------------------------------------------
+
+
+@needs_menagerie
+@pytest.mark.parametrize("scenario_name", list(replay_harness.SCENARIOS))
+def test_replay_scenario_passes_and_emits_csv(scenario_name: str, tmp_path: Path) -> None:
+    metrics = replay_harness.SCENARIOS[scenario_name](tmp_path)
+    assert metrics.passed, f"{scenario_name} failed: {metrics.failures}"
+    rows = replay_harness._read_csv_rows(tmp_path / f"{scenario_name}.csv")
+    assert len(rows) == metrics.total_ticks > 1000
+
+
+@needs_menagerie
+def test_replay_is_byte_identical(tmp_path: Path) -> None:
+    first = replay_harness.run_bypass_attempts(tmp_path / "a").csv_path.read_bytes()
+    second = replay_harness.run_bypass_attempts(tmp_path / "b").csv_path.read_bytes()
+    assert first == second
+
+
+@needs_menagerie
+def test_simulated_stops_fit_the_assumed_budget() -> None:
+    for stop in replay_harness.measure_stopping_performance():
+        assert stop.speed > 3.0, stop
+        assert stop.standstill_ms <= SafetyConfig().t_stop * 1000.0, stop
+        assert stop.travel_rad < stop.horizon_rad, stop
+
+
+def test_log_audit_detects_tampering() -> None:
+    rows = replay_harness._read_csv_rows(replay_harness.LOGS_DIR / "person_intrusion.csv")
+    config = SafetyConfig()
+    assert replay_harness.audit_rows(rows, config) == []
+    halted = next(r for r in rows if r["state"] == GateState.HALTED_WAIT_HUMAN.value)
+    halted["mode"] = "FULL"
+    assert replay_harness.audit_rows(rows, config)
+
+
+def test_keyframes_come_from_logged_rows() -> None:
+    rows = replay_harness._read_csv_rows(render_frames.LOG_PATH)
+    frames = render_frames.select_keyframes(rows)
+    assert all(frame.row in rows for frame in frames)
+    halted = frames[1].row
+    assert float(halted["person_dist"]) == min(float(r["person_dist"]) for r in rows)
+    pans = [float(frame.row["q0"]) for frame in frames]
+    assert abs(pans[0] - pans[1]) > 0.4 and abs(pans[1] - pans[2]) > 0.4
+
+
+def test_media_is_never_overwritten_without_a_person_mesh() -> None:
+    if not resolve_ur5e_scene_path()[1]:
+        pytest.skip("Menagerie UR5e not fetched")
+    with pytest.raises(ValueError, match="person-mesh"):
+        render_frames.render_all_frames(render_frames.MEDIA_DIR, None)
+
+
+def test_person_mesh_is_scaled_grounded_and_placed_at_logged_distance(tmp_path: Path) -> None:
+    # A y-up box in centimetres, off-centre, standing in for a scanned human.
+    corners = [(x, y, z) for x in (10, 60) for y in (-20, 160) for z in (5, 35)]
+    faces = [(1, 2, 4, 3), (5, 7, 8, 6), (1, 5, 6, 2), (3, 4, 8, 7), (1, 3, 7, 5), (2, 6, 8, 4)]
+    obj = tmp_path / "person.obj"
+    obj.write_text(
+        "".join(f"v {x} {y} {z}\n" for x, y, z in corners)
+        + "".join(f"f {a} {b} {c} {d}\n" for a, b, c, d in faces)
+    )
+    person = render_frames.PersonMesh(path=obj, height_m=1.75, up_axis="y", yaw_deg=30.0)
+    rows = replay_harness._read_csv_rows(render_frames.LOG_PATH)
+    row = render_frames.select_keyframes(rows)[1].row
+    model, data = render_frames.build_visual_scene(row, render_frames.RED, person)
+    vertices = render_frames._person_vertices(model, data)
+
+    assert np.ptp(vertices[:, 2]) == pytest.approx(1.75, abs=1e-4)
+    assert vertices[:, 2].min() == pytest.approx(0.0, abs=1e-4)
+    nearest = np.min(np.linalg.norm(vertices[:, :2], axis=1)) - replay_harness.TASK_ENVELOPE_R
+    assert nearest == pytest.approx(float(row["person_dist"]), abs=1e-3)
+    assert np.allclose(data.qpos[:NUM_JOINTS], [float(row[c]) for c in replay_harness.Q_COLUMNS])
