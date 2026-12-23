@@ -65,8 +65,9 @@ LOG_PATH = LOGS_DIR / "person_intrusion.csv"
 BUNDLED_PERSON_DIR = Path(__file__).resolve().parent / "assets" / "person"
 BUNDLED_PERSON_HEIGHT_M = 1.814
 
+# The arm and every obstacle are raised by the same amount, so the drawn clearances stay
+# the simulated ones. Only the floor is lower than in the simulation.
 PED_H = 0.85
-PLATE_DROP = 0.285  # table bottom was at 0.285 m; shift rests it flush on PED_H
 
 FRAME_WIDTH = 1280
 FRAME_HEIGHT = 720
@@ -328,6 +329,36 @@ def _add_pedestal(spec: mujoco.MjSpec) -> None:
     )
 
 
+def _add_table_legs(spec: mujoco.MjSpec) -> None:
+    """Stand the table plate on the pedestal; it floats above the arm base in the simulation."""
+    half_x, half_y, half_z = TABLE_SPEC.half_extents
+    half_leg = 0.5 * (TABLE_SPEC.position[2] - half_z)
+    inset = 0.05
+    for k, (sx, sy) in enumerate(((-1, -1), (-1, 1), (1, -1), (1, 1))):
+        _add_visual(
+            spec.worldbody, f"table_leg_{k}", mujoco.mjtGeom.mjGEOM_BOX,
+            (0.02, 0.02, half_leg),
+            (
+                TABLE_SPEC.position[0] + sx * (half_x - inset),
+                TABLE_SPEC.position[1] + sy * (half_y - inset),
+                PED_H + half_leg,
+            ),
+            (0.20, 0.22, 0.25, 1.0),
+        )
+
+
+def drawn_clearance(model: mujoco.MjModel, data: mujoco.MjData) -> float:
+    """Return the smallest drawn distance (m) from the arm to the table and boxes."""
+    obstacles = [model.geom(f"{o.name}_geom").id for o in (TABLE_SPEC, *OBSTACLES)]
+    arm_root = model.body("base").id
+    arm = [
+        g
+        for g in range(model.ngeom)
+        if model.geom_contype[g] != 0 and model.body_rootid[model.geom_bodyid[g]] == arm_root
+    ]
+    return min(mujoco.mj_geomDistance(model, data, a, o, 10.0, None) for a in arm for o in obstacles)
+
+
 def build_visual_scene(
     row: Row, color: tuple[int, int, int], person: PersonMesh | None
 ) -> tuple[mujoco.MjModel, mujoco.MjData]:
@@ -336,7 +367,10 @@ def build_visual_scene(
     spec = mujoco.MjSpec.from_file(str(scene_path))
     spec.visual.global_.offwidth = FRAME_WIDTH
     spec.visual.global_.offheight = SCENE_HEIGHT
-    spec.visual.map.shadowclip = 4.0  # keep the shadow-map border out of view
+    # A wider shadow range leaves dark slivers on the distant floor.
+    spec.visual.map.shadowclip = 1.5
+    for light in spec.lights:
+        light.pos = [light.pos[0], light.pos[1], light.pos[2] + PED_H]
 
     for body in list(spec.worldbody.bodies):
         if body.name == "base":
@@ -348,6 +382,7 @@ def build_visual_scene(
             spec.delete(body)
 
     _add_pedestal(spec)
+    _add_table_legs(spec)
 
     existing = {b.name for b in spec.worldbody.bodies}
     for obs in (TABLE_SPEC, *OBSTACLES):
@@ -355,7 +390,7 @@ def build_visual_scene(
             continue
         body = spec.worldbody.add_body()
         body.name = obs.name
-        body.pos = [obs.position[0], obs.position[1], obs.position[2] + PED_H - PLATE_DROP]
+        body.pos = [obs.position[0], obs.position[1], obs.position[2] + PED_H]
         geom = body.add_geom()
         geom.name = f"{obs.name}_geom"
         geom.type = mujoco.mjtGeom.mjGEOM_BOX
@@ -530,6 +565,13 @@ def render_all_frames(out_dir: Path, person: PersonMesh | None) -> list[Path]:
     masks: list[np.ndarray] = []
     for frame in select_keyframes(_read_csv_rows(LOG_PATH)):
         model, data = build_visual_scene(frame.row, frame.color, person)
+        logged_clearance = float(frame.row["min_clearance"])
+        clearance = drawn_clearance(model, data)
+        if abs(clearance - logged_clearance) > 1e-3:
+            raise RuntimeError(
+                f"{frame.filename}: drawn obstacle clearance {clearance:.6f} m differs from "
+                f"CSV min_clearance {logged_clearance:.6f} m by more than 1e-3"
+            )
         logged_dist = float(frame.row["person_dist"])
         dist_msg = f"logged person_dist = {logged_dist:.3f} m"
         if person is not None:
@@ -549,6 +591,7 @@ def render_all_frames(out_dir: Path, person: PersonMesh | None) -> list[Path]:
             masks.append(_robot_mask(renderer, model))
         print(
             f"{frame.filename}: log tick {frame.row['tick']}, {dist_msg}, "
+            f"drawn clearance = {clearance:.4f} m (CSV {logged_clearance:.4f} m), "
             f"arm covers {100.0 * masks[-1].mean():.1f}% of the image"
         )
 

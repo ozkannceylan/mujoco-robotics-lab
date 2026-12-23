@@ -866,6 +866,15 @@ def test_keyframes_come_from_logged_rows() -> None:
     assert abs(pans[0] - pans[1]) > 0.4 and abs(pans[1] - pans[2]) > 0.4
 
 
+@needs_menagerie
+def test_drawn_obstacle_clearance_matches_the_log() -> None:
+    rows = replay_harness._read_csv_rows(render_frames.LOG_PATH)
+    for frame in render_frames.select_keyframes(rows):
+        model, data = render_frames.build_visual_scene(frame.row, frame.color, None)
+        logged = float(frame.row["min_clearance"])
+        assert np.isclose(render_frames.drawn_clearance(model, data), logged, atol=1e-5)
+
+
 def test_media_is_never_overwritten_without_a_person_mesh() -> None:
     if not resolve_ur5e_scene_path()[1]:
         pytest.skip("Menagerie UR5e not fetched")
