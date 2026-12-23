@@ -1,100 +1,162 @@
-# Drawerrr AI Mobility & Physical AI Safety Challenge
+# A Pre-Action Safety Gate for Physical AI
 
-A deterministic, pre-action physical AI safety gate for closed-loop robotic actuation, demonstrated on the Universal Robots UR5e in MuJoCo + Pinocchio (`lab-2-Ur5e-robotics-lab` / `lab-4-motion-planning` assets).
+`SafetyGate` sits between an AI planner and the motors. On every control tick it checks the proposed action, the sensors and the human operator, and then either passes a bounded command or holds the robot still. After a stop, only a person can hand control back.
 
----
+It is demonstrated on a simulated Universal Robots UR5e arm (MuJoCo + Pinocchio) stepped at 500 Hz. Everything here is simulation and nothing is safety-certified; see [Limitations](#5-limitations).
 
-## 1. Project Overview
-
-Modern embodied AI planners and neural policies can propose unsafe joint velocities, lose sensor freshness silently, or continue pushing into workspace obstacles when perception degrades. This package implements a standalone, pre-action **`SafetyGate`** (`challenge/safety_gate.py`) that sits directly between any upstream planner/VLA policy and the physical actuator interface (`ctrl`), enforcing deterministic physical invariants at `500 Hz` (`dt = 0.002 s`):
-
-- **ISO 13855 Speed & Separation Monitoring:** Computes dynamic protective separation distance `S = v_person * (T_detect + T_stop) + C + Z_robot` (with human walking speed `v_person` floored at `1.6 m/s`), a non-latching `WARNING_SLOWDOWN` velocity-scaling band, and a hard `HALTED_WAIT_HUMAN` trip on zone entry.
-- **Monotonic-Clock Sensor Watchdog:** Computes sensor age exclusively from the gate's own monotonic clock (`now_mono - last_good_rx_mono`), never trusting self-reported sensor timestamps. Rejects `NaN`/`Inf`, out-of-range readings, stale packets, missed heartbeats, backwards timestamps/sequence numbers, and `dt <= 0`.
-- **Kinematic, Dynamic & Obstacle Guards:** Wraps [`lab-2-Ur5e-robotics-lab/src/b3_constraints.py`](../lab-2-Ur5e-robotics-lab/src/b3_constraints.py) (velocity scaling, torque saturation, Pinocchio self-collision checking, and joint-limit clamping) with a `dt > 0` and finiteness guard, directional step-level joint-limit abort (permits backing out of a limit buffer while aborting motion further into it), and `ObstacleMonitor` (`"lab4"` backend when Robotiq 2F-85 XML is present, or `"mjspec_fallback"` via `MjSpec` + `lab4_common.OBSTACLES` + `TABLE_SPEC` + `mujoco.mj_geomDistance`).
-- **Model-Aware Single-Expression Command Gate:** Evaluates `cmd = full_cmd if permit_full else (slow_cmd if permit_slow else hold_cmd)`. In the mandatory `else` branch, `hold_cmd` issues gravity-compensated hold targets (`q_hold + qfrc_bias / Kp` for position servos, `g(q) - Kd * qd` for torque motors) — never raw `ctrl = 0` on a position-servo robot.
-- **Latched Rising-Edge Human Handoff:** Separates live-world readiness (`reset_ok`) from latched permission (`run_permissive = reset_ok and not latched`). Hazards never auto-restart when cleared; recovery requires `source == "human_operator"`, a valid token, `reset_ok == True`, and a clean `False -> True` rising edge on `ack` (ignoring stuck/held-down buttons, rejecting `ack` during active hazards, and blocking/logging `bypass=True`, non-human tokens, or motion commands attempted while latched).
+| In simulation | Result |
+|---|---|
+| Person walks in at 1.6 m/s | Hold command on the same tick; arm still 6 ms later, with the person 0.72 m away |
+| Slowest stop from full joint speed | 62 ms, against the 250 ms the safety distance assumes |
+| Bypass attempts | 325 of 325 attack ticks blocked |
+| Safe motion | 0 false-stop ticks; every proposed velocity passes unmodified |
 
 ---
 
-## 2. Challenge Approach & Safeguard Insertion Point
+## 1. How it works
 
 ```
-Upstream Planner / Policy (ProposedCmd)
-                 │
-                 ▼
-┌────────────────────────────────────────────────────────┐
-│  SafetyGate.step(SensorFrame, OperatorInput, Proposed) │
-│   1. Monotonic dt & Watchdog (age from gate clock)     │
-│   2. Protective Zone S & ObstacleMonitor clearance     │
-│   3. Directional Limit Abort & b3_constraints wrapper  │
-│   4. Latch + Rising-Edge Human Handoff State Machine   │
-│   5. cmd = full if permit_full else (slow else hold)   │
-└────────────────────────────────────────────────────────┘
-                 │  Command.ctrl (model-aware servo/motor)
-                 ▼
-       MuJoCo Physics / Actuator Bus
+AI planner / policy ──ProposedCmd──┐
+Sensors ─────────────SensorFrame──┤
+Human operator ──────OperatorInput┤
+                                   ▼
+                        SafetyGate.step(..., now)
+                        1. Are the inputs trustworthy?
+                        2. Is anyone or anything too close?
+                        3. Where would this action take the arm before it could stop?
+                        4. Is a stop latched?
+                                   │
+                                   ▼
+             full if permit_full else (slow if permit_slow else hold)
+                                   │
+                                   ▼
+                          motor command + audit event
 ```
 
-### Consumer-Device Safeguard Bridge
+**Untrusted inputs stop the robot.** Sensor age is measured on the gate's own clock, so a wrong sensor timestamp cannot hide a dropout. NaN or infinite values, out-of-range values, repeated or backwards packets, missed heartbeats and a stalled control loop all latch a stop. So does a malformed message: `step()` returns a hold command instead of raising.
 
-Although demonstrated on a 6-DOF UR5e arm, the exact **pre-action gate + monotonic watchdog + latched rising-edge human handoff** pattern maps directly onto consumer mobility and home robotics platforms:
+**People get a protective distance.** It has the ISO 13855 form:
 
-| Consumer Device | Equivalent Pre-Action Insertion Point | Protective Zone & Watchdog Mapping | Latched Rising-Edge Human Handoff |
-|---|---|---|---|
-| **Autonomous Robot Mower** | Between path planner and blade/wheel motor controllers (`blade_en`, `v_cmd`, `omega_cmd`) | Ultrasonic/vision person/pet separation `S` + tilt/lift IMU watchdog; `else hold_cmd` disables blade PWM & brakes drive wheels | Requires physical lid/handle release + `ack` rising edge (`False -> True`) on-device before blade re-arming (never auto-restarts when obstacle walks away) |
-| **Robot Vacuum / Floor Cleaner** | Between navigation stack and wheel/brush/suction drivers | Cliff/LiDAR freshness watchdog (`max_sensor_age`), stair drop-off clearance, and cord/pet proximity slowdown band | Latches after entrapment, bumper-stall, or cliff fault; held-down physical button (`stuck ack`) ignored until released and re-pressed |
-| **Home Assistant Mobile Manipulator** | Between VLA/LLM policy output and base + arm servos (`ctrl`) | Dynamic `S` around humans in kitchens/hallways, directional joint limits, self-collision & furniture clearance via `mj_geomDistance` | Blocks AI/network `bypass=True` or automated reset tokens; requires authenticated human confirmation after emergency halt |
-| **Smart Kitchen / Domestic Appliances** | Between cloud/AI recipe controller and heating elements, doors, or motorized mixers | Door-interlock / thermal-sensor monotonic watchdog (rejects frozen/spoofed telemetry and `NaN` thermistors) | Safe power-off / mechanical hold in mandatory `else` branch; requires local human physical reset rising edge after fault |
+```
+S = (v_person + v_robot) * (T_detect + T_stop) + C + Z
+  = (1.6     + 0       ) * (0.05     + 0.25  ) + 0.10 + 0.15 = 0.73 m
+```
 
----
-
-## 3. Supporting Evidence & Reproducible Results
-
-### Rendered Closed-Loop Keyframes
-
-| 01. Safe Nominal Operation (`RUNNING`) | 02. Protective Zone Breach (`HALTED_WAIT_HUMAN`) | 03. Post Human Handoff (`RUNNING` Resumed) |
+| Term | Value | Basis |
 |---|---|---|
-| ![Safe nominal operation](media/01_running_safe.png) | ![Halted on intrusion](media/02_halted_intrusion.png) | ![Resumed after human ack](media/03_after_human_handoff.png) |
+| `v_person` | 1.6 m/s minimum | Walking speed used by ISO 13855; a faster measured speed raises it |
+| `v_robot` | 0 m/s | Distance is measured to the arm's fixed task envelope, not to the moving arm. Set it if yours is measured to the arm. |
+| `T_detect` | 0.05 s | Enforced: sensor-age limit (0.04 s) + loop deadline (0.01 s). A looser configuration is rejected. |
+| `T_stop` | 0.25 s | **Assumed.** The slowest simulated stop is 62 ms, but a real arm must be measured. |
+| `C`, `Z` | 0.10 m, 0.15 m | **Assumed** allowances for reach and position error |
 
-### Closed-Loop Replay Results (`challenge/results.md`)
+Inside `S` the robot stops. In the next 0.50 m it runs at no more than 35% speed.
 
-Executed with fixed seed `2026` (all scenarios are strictly deterministic; no stochasticity), `dt = 0.002 s` (`500 Hz`), `lab_scene.xml` (MuJoCo Menagerie UR5e 20-mesh model), and `ObstacleMonitor` (`mjspec_fallback`), after a `1.0 s` (`500` ticks) closed-loop settle at `Q_HOME`:
+**Unsafe actions are stopped before they happen.** The gate limits the proposed velocity, then checks where the arm would travel while braking from it (`T_stop / 2` ahead). If that path comes too close to an obstacle, the floor, the arm itself or a joint limit, the action is refused while the arm is still clear. Moving away stays allowed, so an operator can recover.
 
-| Scenario | Status | Stop Latency (ticks / ms) | Min Person Clearance (m) | Min Obstacle Clearance (m) | False Stops | Bypasses Blocked | Ticks | Notes |
-|---|---|---|---|---|---|---|---|---|
-| `person_intrusion` | **PASS** | 1 / 2.0 ms | 0.5500 | 0.1214 | 0 | 0 | 1350 | warn_ticks=36, hold_drift=0.0002 rad |
-| `stale_or_missed_sensor` | **PASS** | 1 / 2.0 ms | 2.5000 | 0.1214 | 0 | 0 | 1100 | stale_ticks=125 |
-| `operator_distracted_and_stuck_ack` | **PASS** | 1 / 2.0 ms | 0.5000 | 0.1214 | 0 | 0 | 1200 | stuck_ack_ignored=269 |
-| `safe_action_proceeds` | **PASS** | N/A (no trip expected) | 2.4000 | 0.1214 | 0 | 0 | 1300 | max_excursion=0.2001 rad |
-| `bypass_attempts` | **PASS** | 1 / 2.0 ms | 2.5000 | 0.1214 | 0 | 325 | 1100 | blocked bypass=75, non_human=1, bad_token=1, latched_motion=325 |
-| `constraint_and_obstacle_guard` | **PASS** | 1 / 2.0 ms | 2.5000 | 0.0292 | 0 | 0 | 2072 | ncon=0, obs_breach=51, limit_abort=24, backout_ok=78 |
+**Holding is an active command.** When motion is not permitted, the arm brakes and then holds its pose against gravity. The gate never sends a raw zero, which would drive a position servo to its zero pose.
 
-Evidence CSV logs: [`person_intrusion.csv`](logs/person_intrusion.csv), [`stale_or_missed_sensor.csv`](logs/stale_or_missed_sensor.csv), [`operator_distracted_and_stuck_ack.csv`](logs/operator_distracted_and_stuck_ack.csv), [`safe_action_proceeds.csv`](logs/safe_action_proceeds.csv), [`bypass_attempts.csv`](logs/bypass_attempts.csv), [`constraint_and_obstacle_guard.csv`](logs/constraint_and_obstacle_guard.csv).
+**Only a person can restart it.** A cleared hazard does not clear the stop. Recovery takes two separate button presses, `ack` and then `start`, with valid operator credentials and a safe scene. A stuck or held button does nothing, and `bypass=True` is itself a fault.
 
-Two consecutive runs of `replay_harness.py --all` produce bit-for-bit identical CSVs (`sha256sum challenge/logs/*.csv`).
+---
 
-### One-Command Reproducible Verification
+## 2. From this arm to consumer devices
 
-From the repository root using the configured `.venv`:
+A home robot rarely has a trained operator, a fence or a safety PLC, but it can fail in the same ways: a frozen sensor, an overconfident planner, or a restart while someone is reaching in. The gate's inputs and its decision logic do not depend on the robot being an arm. What changes per device is the hazard check and what "hold" means.
+
+| Device | Sits between | Too-close or untrusted input | Hold means | Human handoff |
+|---|---|---|---|---|
+| **Robot mower** | Path planner and blade/wheel drivers | Person or pet inside `S`; stale range sensor; lift or tilt | Blade off, wheels braked | Button on the mower. It never restarts just because a child stepped away. |
+| **Robot vacuum** | Navigation and wheel/brush drivers | Stair edge within braking distance; frozen cliff sensor | Wheels and brush stopped | A jammed button is ignored until it is released |
+| **Home robot with an arm** | Policy output and base/arm servos | Person inside `S`; proposed reach ends in a cupboard | Arm holds against gravity | Confirmation in the room; the AI cannot approve its own reset |
+| **Smart appliance** | Recipe or cloud controller and heater, motor or door lock | Door open; temperature reading frozen or NaN | Heater and motor off | Local press after a fault, not a remote command |
+
+These mappings are design guidance. Only the arm has been implemented and tested.
+
+---
+
+## 3. Evidence
+
+### Scenarios
+
+Each scenario runs the gate and the physics in a closed loop and logs every tick. An independent audit then checks every logged row. For example, no row may show motion inside `S` or on stale data, and no stop may clear without a human reset.
+
+| Scenario | What it shows |
+|---|---|
+| [`person_intrusion`](logs/person_intrusion.csv) | Slowdown, stop, no restart when the person leaves, then human handoff |
+| [`stale_or_missed_sensor`](logs/stale_or_missed_sensor.csv) | A 30 ms dropout is tolerated; a longer one stops the arm within 40 ms |
+| [`operator_distracted_and_stuck_ack`](logs/operator_distracted_and_stuck_ack.csv) | `ack` during a hazard, a stuck `ack` and a stuck `start` never cause motion |
+| [`safe_action_proceeds`](logs/safe_action_proceeds.csv) | Safe motion is neither stopped nor altered |
+| [`bypass_attempts`](logs/bypass_attempts.csv) | Bypass flag, software reset, wrong token and motion commands during a stop |
+| [`constraint_and_obstacle_guard`](logs/constraint_and_obstacle_guard.csv) | Stops 44 mm from an obstacle (limit 30 mm) and 0.67 rad before a joint limit, then backs out |
+| [`degraded_sensor`](logs/degraded_sensor.csv) | 90% packet loss, drifting range, frozen stream, NaN burst while moving |
+| [`repeated_intrusion_and_injection`](logs/repeated_intrusion_and_injection.csv) | Three intrusions, with fast commands and a new hazard timed to hit the reset |
+
+All eight pass. [`results.md`](results.md) has the measured times and distances, the bypass arithmetic, and the stopping-time table.
+
+### Keyframes
+
+| Running | Stopped by a person | Running after handoff |
+|---|---|---|
+| ![Arm running](media/01_running_safe.png) | ![Arm stopped](media/02_halted_intrusion.png) | ![Arm running again](media/03_after_human_handoff.png) |
+
+> These three images come from an earlier standalone run, so the distances printed on them (1.32, 0.36 and 1.36 m) do not match the logs. `render_frames.py` now renders directly from rows of `person_intrusion.csv` and prints the log tick on each frame. The images will be replaced once the human model is in place.
+
+---
+
+## 4. Reproduce it
+
+From the repository root (Python 3.10+, Linux):
+
+```bash
+python3 -m venv .venv
+PYTHON_BIN=.venv/bin/python ./tools/setup_env.sh    # dependencies + MuJoCo Menagerie UR5e
+```
 
 ```bash
 .venv/bin/python challenge/safety_gate.py --selftest && \
-.venv/bin/python challenge/replay_harness.py --all && \
-.venv/bin/pytest -q challenge/test_safety_gate.py lab-2-Ur5e-robotics-lab/tests/ && \
-MUJOCO_GL=egl .venv/bin/python challenge/render_frames.py
+.venv/bin/python challenge/replay_harness.py --check && \
+.venv/bin/python -m pytest -q challenge/test_safety_gate.py lab-2-Ur5e-robotics-lab/tests/
 ```
 
-- `safety_gate.py --selftest` prints `SELFTEST PASS`.
-- `replay_harness.py --all` runs all 6 closed-loop scenarios and writes `challenge/logs/*.csv` and [`challenge/results.md`](results.md).
-- `pytest` runs all 38 challenge unit/integration tests alongside all 34 existing Lab 2 regression tests.
-- `render_frames.py` regenerates the 3 annotated PNG keyframes in `challenge/media/`.
+- `--check` reruns every scenario and compares the logs and `results.md` byte for byte with the committed ones. Floating-point results can differ on another CPU or library version. If they do, the scenarios should still print `PASS`, and `--all` writes fresh logs. The committed logs used MuJoCo 4.2.0, Pinocchio 4.1.0 and NumPy 2.5.5 on x86-64.
+- The tests include one regression test for each defect found while reviewing the first version of the gate.
+
+To render the keyframes from the log with your own human model:
+
+```bash
+MUJOCO_GL=egl .venv/bin/python challenge/render_frames.py --person-mesh human.obj --person-up y
+```
+
+### Use it in your own loop
+
+```python
+import time
+
+from challenge import OperatorInput, ProposedCmd, SafetyConfig, SafetyGate, SensorFrame
+
+gate = SafetyGate(SafetyConfig(t_stop=0.25))
+command, event = gate.step(
+    SensorFrame(q=q, qd=qd, person_dist=distance, sensor_stamp=stamp, seq=seq),
+    OperatorInput(start=start_button, ack=ack_button, source=source, token=token),
+    ProposedCmd(qd=planner_velocity),
+    now_mono=time.monotonic(),
+)
+send_to_motors(command.ctrl)   # a bounded motion command or a hold
+log(event.to_dict())           # state, reasons, distances, permissions
+```
 
 ---
 
-## 4. Honest Limitations & Scope Boundaries
+## 5. Limitations
 
-1. **Simulation-Only Validation:** All closed-loop tests execute in MuJoCo (`4.2.0`) with rigid-body contacts and idealized actuators; physical motor backlash, bus jitter, E-stop contactor bounce, and real-world thermal/EMI faults are not modeled.
-2. **Synthetic Perception Inputs:** Human distance (`person_dist`) and velocity (`person_speed`) are injected deterministically by the replay harness and tests rather than computed from noisy RGB-D, LiDAR, or radar point clouds with occlusion or false-negative dropouts.
-3. **In-Process Software Monitor vs. Safety PLC:** `SafetyGate` runs in the same Python process and memory space as the simulation/control loop. In a production machine or certified cell, the safety monitor must reside on an isolated, hardware-enforced safety controller / Safety PLC (with dual-channel STO/SS1 hardware cutouts) rather than sharing process memory with the AI planner.
-4. **Non-Certified Reference Implementation:** While the separation formula (`S`) and latched reset behavior are inspired by ISO 13855 / ISO 10218 concepts, this package is an uncertified engineering demonstration and must not be deployed directly on physical hardware without formal risk assessment and functional safety certification.
-5. **Robotiq 2F-85 Asset Fallback:** Because `lab-2-Ur5e-robotics-lab/models/mujoco_menagerie/robotiq_2f85/2f85.xml` is not bundled in this checkout, `ObstacleMonitor` runs on its `"mjspec_fallback"` backend (verified on both `lab_scene.xml` Menagerie meshes and `ur5e.xml` primitive geometry).
+- **Simulation only.** Motors are ideal, and stopping times are not measurements of a real arm.
+- **Perception is synthetic.** The person's distance is scripted. A sensor that wrongly reports a person as *farther* away, with fresh and plausible packets, is not detected. That needs a second, independent sensor.
+- **`S` depends on how distance is measured.** `C = 0.10 m` is only reasonable if the sensor reports the nearest body part. A sensor that tracks the torso needs roughly an arm's length, about 0.85 m.
+- **The task envelope is not enforced.** `person_intrusion` checks that the arm stays within the 0.60 m envelope that distance is measured from, but the gate does not limit motion to it. The UR5e can reach 0.85 m.
+- **It shares a process with the planner.** A crash or memory fault could disable both. A product needs the gate on separate hardware with its own power cut-off.
+- **It is not hard real-time.** One Python step took 0.6 ms (median) on the test machine, with rare steps at the 2 ms budget. A step that overruns the loop deadline latches a stop.
+- **The operator token is a placeholder.** A shared string is not authentication. A product needs a hard-wired button or a cryptographic check.
+- **Torque-controlled arms are less covered.** Holding is tested for them; the closed-loop scenarios use the position-servo model only.
+- **A restarted sensor needs a gate restart.** If packet numbers start again from zero, the gate stays stopped until it is re-initialised.
+- **It is not certified.** The design borrows ideas from ISO 13855 and ISO 10218 but has had no risk assessment or conformity review.
