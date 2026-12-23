@@ -102,7 +102,7 @@ All eight pass. [`results.md`](results.md) has the measured times and distances,
 
 > All three keyframes are rendered directly from rows of [`person_intrusion.csv`](logs/person_intrusion.csv) (with the log tick printed on each frame), showing the Menagerie UR5e on a 0.85 m pedestal and the MIT-licensed `Delivery_Male_01` avatar placed at the logged radial distance. The pedestal is only in the pictures: it raises the arm, table and boxes together, so the drawn distances between them match the simulation, and the script checks this against the log before it saves.
 >
-> Human model: Microsoft Rocketbox Avatar Library (Delivery_Male_01), MIT License, Copyright (c) 2020 Microsoft — see [`LICENSE_ROCKETBOX_MIT.md`](assets/person/LICENSE_ROCKETBOX_MIT.md) and [`SOURCE.md`](assets/person/SOURCE.md).
+> Human model: Microsoft Rocketbox Avatar Library (Delivery_Male_01), MIT License, Copyright (c) 2020 Microsoft. See [`LICENSE_ROCKETBOX_MIT.md`](assets/person/LICENSE_ROCKETBOX_MIT.md) and [`SOURCE.md`](assets/person/SOURCE.md).
 
 ---
 

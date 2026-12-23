@@ -5,7 +5,6 @@
 - Textures: .../Assets/Avatars/Professions/Delivery_Male_01/Textures/m112_body_color.tga, m112_head_color.tga
 - Base pose: Assets/Animations/all_animations_max_motextr_static/m_idle_neutral_01.max.fbx, frame 60
 - License: MIT License, Copyright (c) 2020 Microsoft (see LICENSE_ROCKETBOX_MIT.md). Keep this notice with the files.
-- Chosen by Ozkan on 23 Dec 2026 for the Drawerrr challenge renders.
 
 ## Pose adjustment
 - The idle animation keeps the upper arms about 46 degrees out from vertical (a light A-pose).
@@ -22,6 +21,6 @@
 
 ## Geometry (as staged)
 - Height 1.814 m (top of beanie). Feet z = 0.000. Faces -Y in its own frame (toward the robot when standing at +Y).
-- Bounding box: x -0.300..0.303 m, y -0.168..0.159 m (body mesh; head mesh within), z 0.000..1.814 m.
+- Bounding box: x -0.300..0.300 m, y -0.159..0.159 m, z 0.000..1.814 m.
 - Wrist joints at about x +/-0.27 m, z 0.88 m; shoulder joints at about x +/-0.21 m, z 1.43 m.
 - About 6,800 triangles.
