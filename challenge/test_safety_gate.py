@@ -21,7 +21,6 @@ from challenge.replay_harness import human  # noqa: E402
 from challenge.safety_gate import (  # noqa: E402
     FALLBACK_UR5E_XML,
     GateState,
-    JOINT_LIMITS_LOWER,
     JOINT_LIMITS_UPPER,
     LAB2_SRC_DIR,
     NUM_JOINTS,

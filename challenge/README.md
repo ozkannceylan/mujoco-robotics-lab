@@ -155,7 +155,7 @@ log(event.to_dict())           # state, reasons, distances, permissions
 - **`S` depends on how distance is measured.** `C = 0.10 m` is only reasonable if the sensor reports the nearest body part. A sensor that tracks the torso needs roughly an arm's length, about 0.85 m.
 - **The task envelope is not enforced.** `person_intrusion` checks that the arm stays within the 0.60 m envelope that distance is measured from, but the gate does not limit motion to it. The UR5e can reach 0.85 m.
 - **It shares a process with the planner.** A crash or memory fault could disable both. A product needs the gate on separate hardware with its own power cut-off.
-- **It is not hard real-time.** One Python step took 0.6 ms (median) on the test machine, with rare steps at the 2 ms budget. A step that overruns the loop deadline latches a stop.
+- **It is not hard real-time.** One Python step took 0.6 ms (median) on the test machine, and the slowest took 2.07 ms, just over the 2 ms control period. A gap of more than 10 ms between steps latches a stop; shorter overruns are tolerated.
 - **The operator token is a placeholder.** A shared string is not authentication. A product needs a hard-wired button or a cryptographic check.
 - **Torque-controlled arms are less covered.** Holding is tested for them; the closed-loop scenarios use the position-servo model only.
 - **A restarted sensor needs a gate restart.** If packet numbers start again from zero, the gate stays stopped until it is re-initialised.
