@@ -4,6 +4,8 @@
 
 It is demonstrated on a simulated Universal Robots UR5e arm (MuJoCo + Pinocchio) stepped at 500 Hz. Everything here is simulation and nothing is safety-certified; see [Limitations](#5-limitations).
 
+For the closed-loop UR5e pipetting lab integration (`LAB01`-`LAB17`) using the shared compiled C++ PLC runtime, see [challenge/lab/README.md](lab/README.md).
+
 | In simulation | Result |
 |---|---|
 | Person walks in at 1.6 m/s | Hold command on the same tick; arm still 6 ms later, with the person 0.72 m away |

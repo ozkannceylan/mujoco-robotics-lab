@@ -1,0 +1,10 @@
+mujoco==4.2.0
+pin==4.1.0
+numpy==2.5.5
+pyads==3.6.0
+pydantic==2.14.4
+imageio[ffmpeg]==2.38.2
+pillow==13.0.0
+scipy==1.18.1
+matplotlib==3.11.2
+pytest==9.2.0
