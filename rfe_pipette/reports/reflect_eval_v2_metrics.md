@@ -1,5 +1,7 @@
 # Reflection Eval v2 Metrics (Rebuilt from Existing Trial Rows)
 
+> **Provenance Note (Reference-Only):** These historical metrics come from the archived pre-integration `rfe_pipette` scene (before the procedural tool stack, pipette colliders, and the TwinCAT/ST commit guard). The raw 32-trial JSON file is not included in this branch, so these numbers are reference-only and not directly reproducible from this checkout.
+
 ## Provenance
 
 - **Code `git_sha`:** `1760512 (from run log)`

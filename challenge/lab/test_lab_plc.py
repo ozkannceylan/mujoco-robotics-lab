@@ -337,3 +337,131 @@ def test_no_pulse_after_completed_commit_parity() -> None:
             h.close()
 
     assert logs["native"] == logs["interpreter"]
+
+
+def test_new_commit_request_while_open_is_replay_fault() -> None:
+    """Verify a new commit request while commit 1 is still open trips replay fault."""
+    open_logs: dict[str, list[dict[str, Any]]] = {}
+    closed_logs: dict[str, list[dict[str, Any]]] = {}
+    for backend in ("native", "interpreter"):
+        h = _LabScanHarness(backend)
+        try:
+            h.start()
+            h.step()
+            c1 = h.step(bCommitReq=True, nCommitReqId=1)
+            assert c1.host_failsafe is False and c1.error == ""
+            assert c1.bCommitPermit is True and c1.bCommitOpen is True and c1.nLastCommitId == 1
+
+            h.step()
+            c2 = h.step(bCommitReq=True, nCommitReqId=2)
+            assert c2.host_failsafe is False and c2.error == ""
+            assert c2.eState == 3
+            assert (c2.nFaultCode & 16777216) != 0 and c2.nFaultCode == 16777216
+            assert c2.bCommitPermit is False
+            assert c2.nLastCommitId == 1
+            open_logs[backend] = h.log
+        finally:
+            h.close()
+
+        h2 = _LabScanHarness(backend)
+        try:
+            h2.start()
+            h2.step()
+            c1_ok = h2.step(bCommitReq=True, nCommitReqId=1)
+            assert c1_ok.bCommitPermit is True and c1_ok.bCommitOpen is True and c1_ok.nLastCommitId == 1
+            done = h2.step(nCommitOutcome=1)
+            assert done.bCommitOpen is False and done.nLastCommitId == 1
+            h2.step()
+            c2_ok = h2.step(bCommitReq=True, nCommitReqId=2)
+            assert c2_ok.host_failsafe is False and c2_ok.error == ""
+            assert c2_ok.eState == 1 and c2_ok.nFaultCode == 0
+            assert c2_ok.bCommitPermit is True and c2_ok.bCommitOpen is True and c2_ok.nLastCommitId == 2
+            closed_logs[backend] = h2.log
+        finally:
+            h2.close()
+
+    assert open_logs["native"] == open_logs["interpreter"]
+    assert closed_logs["native"] == closed_logs["interpreter"]
+
+
+def test_unbound_pose_epoch_zero_trips_pose_fault() -> None:
+    """Verify nSeenPoseEpoch <= 0 trips pose fault even when nBoundPoseEpoch == nSeenPoseEpoch."""
+    for epoch in (0, -1):
+        logs: dict[str, list[dict[str, Any]]] = {}
+        for backend in ("native", "interpreter"):
+            h = _LabScanHarness(backend)
+            try:
+                h.start()
+                h.step()
+                r = h.step(
+                    bCommitReq=True,
+                    nCommitReqId=1,
+                    nSeenPoseEpoch=epoch,
+                    nBoundPoseEpoch=epoch,
+                )
+                assert r.host_failsafe is False and r.error == ""
+                assert r.eState == 3
+                assert (r.nFaultCode & 67108864) != 0 and r.nFaultCode == 67108864
+                assert r.bCommitPermit is False
+                assert r.nLastCommitId == 0
+                logs[backend] = h.log
+            finally:
+                h.close()
+
+        assert logs["native"] == logs["interpreter"]
+
+
+def test_tip_z_wrong_target_trips_target_fault() -> None:
+    """Verify tip Z error > 3.0 mm trips target fault and <= 3.0 mm is permitted."""
+    f_auth_z = 0.5
+
+    fault_logs: dict[str, list[dict[str, Any]]] = {}
+    ok_logs: dict[str, list[dict[str, Any]]] = {}
+    for backend in ("native", "interpreter"):
+        h = _LabScanHarness(backend)
+        try:
+            h.start()
+            h.step()
+            r = h.step(
+                bCommitReq=True,
+                nCommitReqId=1,
+                fAuthX=0.0,
+                fAuthY=0.0,
+                fAuthZ=f_auth_z,
+                fTcpX=0.0,
+                fTcpY=0.0,
+                fTcpZ=f_auth_z + 0.004,
+            )
+            assert r.host_failsafe is False and r.error == ""
+            assert r.eState == 3
+            assert (r.nFaultCode & 134217728) != 0 and r.nFaultCode == 134217728
+            assert r.bCommitPermit is False
+            assert r.nLastCommitId == 0
+            fault_logs[backend] = h.log
+        finally:
+            h.close()
+
+        h2 = _LabScanHarness(backend)
+        try:
+            h2.start()
+            h2.step()
+            r_ok = h2.step(
+                bCommitReq=True,
+                nCommitReqId=1,
+                fAuthX=0.0,
+                fAuthY=0.0,
+                fAuthZ=f_auth_z,
+                fTcpX=0.0,
+                fTcpY=0.0,
+                fTcpZ=f_auth_z + 0.0029,
+            )
+            assert r_ok.host_failsafe is False and r_ok.error == ""
+            assert r_ok.eState == 1 and r_ok.nFaultCode == 0
+            assert r_ok.bCommitPermit is True and r_ok.bCommitOpen is True and r_ok.nLastCommitId == 1
+            ok_logs[backend] = h2.log
+        finally:
+            h2.close()
+
+    assert fault_logs["native"] == fault_logs["interpreter"]
+    assert ok_logs["native"] == ok_logs["interpreter"]
+
