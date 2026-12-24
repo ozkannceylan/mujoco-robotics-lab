@@ -91,12 +91,12 @@ bash challenge/plc/native/build_plc.sh \
 
 | Verification Item | Outcome | Key Measured Evidence |
 |---|---|---|
-| `LAB01`-`LAB17` (`test_lab_closed_loop.py`) | 17 / 17 PASS | `LAB01` identical native/interpreter output hash `b099f381c1dbcf9c3ac3aff65017347f0649cd75436d1ebc08fc353360e739af`, 17/17 steps, 12 permits; `LAB11` entry speed `0.1151 m/s`, hold drift `3.0629 mm`, fault `{256}` |
+| `LAB01`-`LAB17` (`test_lab_closed_loop.py`) | 17 / 17 PASS | `LAB01` identical native/interpreter output hash `c20ecfabe9f80ec3aa3a6d47fc452f9d3067d9dcdd0a995c5b0919a6f9bc7113`, 17/17 steps, 12 permits; `LAB11` entry speed `0.1151 m/s`, hold drift `3.0629 mm`, fault `{256}` |
 | `challenge/lab/fuzz_lab.py` | PASS | 600 payloads, seed `20261224`, sha256 `fca58a753ff89f5182a2723e3531b42ca2981d5f5eefae3afecdba7b9259362d`, 0 backend mismatches, 0 invariant violations |
 | `challenge/plc/fuzz_plc.py` | PASS | 571 payloads, sha256 `a93769dc46e20fb0061bf48f883b7936e94f01daa9ea0a881269b13ef79812dc`, 0 mismatches, 0 violations |
-| `challenge/lab` pytest suite | 44 passed | Covers `test_lab_plc.py`, `test_lab_closed_loop.py`, `test_fuzz_lab.py` |
+| `challenge/lab` pytest suite | 46 passed | Covers `test_lab_plc.py`, `test_lab_closed_loop.py`, `test_fuzz_lab.py` |
 | `rfe_pipette` pytest suite | 91 passed | Covers protocol planning, safety, scene, execution, reflection, metrics |
-| `challenge` pytest suite | 251 passed | Full challenge suite including PLC parity, closed-loop, AI planner, fuzzing, and lab integration |
+| `challenge` pytest suite | 253 passed | Full challenge suite including PLC parity, closed-loop, AI planner, fuzzing, and lab integration |
 | ST mutation testing (`FB_CommitGuard.st`) | 14 / 14 non-equivalent guards killed | 11 guards killed initially by `test_lab_plc.py`; 3 targeted tests added killing `m01b` (new commit while open), `m03b` (`nSeenPoseEpoch <= 0`), and `m06` (Z target offset with zero XY error); 1 equivalent mutant (`m09`: `NOT bUncertainTrip` inside `FB_CommitGuard.bCandidate`, strictly equivalent at the `MAIN` PLC boundary because `bUncertainTrip` forces `bResetOk := FALSE` -> `bLatched := TRUE` -> `bMotionEnable := FALSE` -> `bCommitPermit := FALSE`) |
 
 ---
@@ -124,6 +124,7 @@ Reject code `8` (`cRejNoDisposition` in `GVL_IO.st` / `FB_ESTOP1.st`):
 - **Simulation/behavioral stand-in, not safety-rated:** Nothing in this repository is safety-certified or suitable for physical safety use.
 - **Volatile vs non-volatile commit tracking:** In this simulation, `nLastCommitId` and `bCommitUncertain` live in PLC RAM backed by the host `CommitJournal` across restarts (`nResumeCommitId`, `bResumeUncertain`). On real PLC hardware, commit ID and uncertainty state tracking require `PERSISTENT` (non-volatile) PLC storage.
 - **TCP-derived Z check:** The Z target check compares the arm's own reported TCP Z position (`fTcpZ`) against `fAuthZ`, so it cannot detect a miscalibrated plate height or liquid level.
+- **Commit-time pose remeasure:** `LabGate.request_commit` refreshes plate pose immediately before the permit scan so a shift during approach cannot ride a stale step-start measurement. Epoch and age still come from the host refresh callback.
 - **Vision false alarms halt for human disposition:** In the reflection flow, 4/20 healthy runs trigger vision false alarms that now halt for an explicit human Accept/Discard decision (more operator interventions and less autonomous recovery than the earlier 10/12).
 - **Unreproducible legacy v2 metrics:** The raw 32-trial (20 + 12) v2 metrics JSON is not in this branch; those legacy figures are reference-only and cannot be reproduced here.
 - **No CI runs:** No CI workflow executes on this branch; all reported results were run locally.

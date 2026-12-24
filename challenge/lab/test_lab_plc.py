@@ -415,31 +415,32 @@ def test_tip_z_wrong_target_trips_target_fault() -> None:
     """Verify tip Z error > 3.0 mm trips target fault and <= 3.0 mm is permitted."""
     f_auth_z = 0.5
 
-    fault_logs: dict[str, list[dict[str, Any]]] = {}
+    fault_logs: dict[str, dict[str, list[dict[str, Any]]]] = {"+4mm": {}, "-4mm": {}}
     ok_logs: dict[str, list[dict[str, Any]]] = {}
     for backend in ("native", "interpreter"):
-        h = _LabScanHarness(backend)
-        try:
-            h.start()
-            h.step()
-            r = h.step(
-                bCommitReq=True,
-                nCommitReqId=1,
-                fAuthX=0.0,
-                fAuthY=0.0,
-                fAuthZ=f_auth_z,
-                fTcpX=0.0,
-                fTcpY=0.0,
-                fTcpZ=f_auth_z + 0.004,
-            )
-            assert r.host_failsafe is False and r.error == ""
-            assert r.eState == 3
-            assert (r.nFaultCode & 134217728) != 0 and r.nFaultCode == 134217728
-            assert r.bCommitPermit is False
-            assert r.nLastCommitId == 0
-            fault_logs[backend] = h.log
-        finally:
-            h.close()
+        for label, z_off in (("+4mm", 0.004), ("-4mm", -0.004)):
+            h = _LabScanHarness(backend)
+            try:
+                h.start()
+                h.step()
+                r = h.step(
+                    bCommitReq=True,
+                    nCommitReqId=1,
+                    fAuthX=0.0,
+                    fAuthY=0.0,
+                    fAuthZ=f_auth_z,
+                    fTcpX=0.0,
+                    fTcpY=0.0,
+                    fTcpZ=f_auth_z + z_off,
+                )
+                assert r.host_failsafe is False and r.error == ""
+                assert r.eState == 3
+                assert (r.nFaultCode & 134217728) != 0 and r.nFaultCode == 134217728
+                assert r.bCommitPermit is False
+                assert r.nLastCommitId == 0
+                fault_logs[label][backend] = h.log
+            finally:
+                h.close()
 
         h2 = _LabScanHarness(backend)
         try:
@@ -462,6 +463,6 @@ def test_tip_z_wrong_target_trips_target_fault() -> None:
         finally:
             h2.close()
 
-    assert fault_logs["native"] == fault_logs["interpreter"]
+    assert fault_logs["+4mm"]["native"] == fault_logs["+4mm"]["interpreter"]
+    assert fault_logs["-4mm"]["native"] == fault_logs["-4mm"]["interpreter"]
     assert ok_logs["native"] == ok_logs["interpreter"]
-

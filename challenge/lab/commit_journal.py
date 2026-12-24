@@ -1,12 +1,12 @@
 """Append-only crash-safe commit journal for irreversible pipetting steps.
 
 Each liquid commit writes JSONL records to a caller-provided directory:
-  1. ``requested`` — written and fsynced BEFORE ``bCommitReq`` is sent.
-  2. ``applied``   — written and fsynced AFTER permit + ``apply_step``.
-  3. ``verified``  — written and fsynced AFTER wrist/reflection passes.
-     or ``uncertain`` — written if verification fails, E-stop/halt occurs
+  1. ``requested`` - written and fsynced BEFORE ``bCommitReq`` is sent.
+  2. ``applied``   - written and fsynced AFTER permit + ``apply_step``.
+  3. ``verified``  - written and fsynced AFTER wrist/reflection passes.
+     or ``uncertain`` - written if verification fails, E-stop/halt occurs
      while open, or the PLC reply is lost.
-  4. ``resolved``  — optionally written when a human operator clears an
+  4. ``resolved``  - optionally written when a human operator clears an
      uncertain commit via disposition (1=accept, 2=discard).
 
 On restart, ``recovery_state()`` reads the journal to recover
@@ -21,10 +21,12 @@ from dataclasses import dataclass
 import json
 import os
 from pathlib import Path
+import re
 import time
 from typing import Any
 
 VALID_STATES = frozenset({"requested", "applied", "verified", "uncertain", "resolved"})
+_COMMIT_ID_RE = re.compile(r'"commit_id"\s*:\s*(-?\d+)')
 
 
 @dataclass(frozen=True)
@@ -102,7 +104,12 @@ class CommitJournal:
         flags = os.O_WRONLY | os.O_CREAT | os.O_APPEND
         fd = os.open(self.path, flags, 0o644)
         try:
-            os.write(fd, line.encode("utf-8"))
+            view = memoryview(line.encode("utf-8"))
+            while view:
+                written = os.write(fd, view)
+                if written <= 0:
+                    raise OSError("short write to commit journal")
+                view = view[written:]
             os.fsync(fd)
         finally:
             os.close(fd)
@@ -172,22 +179,26 @@ class CommitJournal:
             disposition=disposition,
         )
 
-    def records(self) -> list[JournalRecord]:
-        """Read all complete records currently stored in the journal."""
+    def _parse_journal(self) -> tuple[list[JournalRecord], bool, int]:
+        """Parse complete records and report torn/corrupt tail integrity.
+
+        Returns ``(records, intact, max_torn_commit_id)``. A missing trailing
+        newline or any unreadable line marks the journal as not intact so
+        recovery fails closed instead of dropping a possibly durable commit ID.
+        """
         if not self.path.exists():
-            return []
-        out: list[JournalRecord] = []
+            return [], True, 0
         raw = self.path.read_text(encoding="utf-8")
+        intact = (not raw) or raw.endswith("\n")
+        out: list[JournalRecord] = []
+        torn_max_id = 0
         for line in raw.splitlines():
             stripped = line.strip()
             if not stripped:
                 continue
             try:
                 obj = json.loads(stripped)
-            except json.JSONDecodeError:
-                continue
-            out.append(
-                JournalRecord(
+                rec = JournalRecord(
                     commit_id=int(obj["commit_id"]),
                     step_index=int(obj["step_index"]),
                     op=str(obj["op"]),
@@ -197,8 +208,23 @@ class CommitJournal:
                     reason=str(obj.get("reason", "")),
                     disposition=int(obj.get("disposition", 0)),
                 )
-            )
-        return out
+            except (json.JSONDecodeError, KeyError, TypeError, ValueError):
+                intact = False
+                match = _COMMIT_ID_RE.search(stripped)
+                if match is not None:
+                    torn_max_id = max(torn_max_id, int(match.group(1)))
+                continue
+            if rec.state not in VALID_STATES or rec.commit_id <= 0:
+                intact = False
+                torn_max_id = max(torn_max_id, rec.commit_id)
+                continue
+            out.append(rec)
+        return out, intact, torn_max_id
+
+    def records(self) -> list[JournalRecord]:
+        """Read all complete records currently stored in the journal."""
+        recs, _intact, _torn = self._parse_journal()
+        return recs
 
     def recovery_state(self) -> tuple[int, bool]:
         """Recover ``(nResumeCommitId, bResumeUncertain)`` from the journal.
@@ -206,22 +232,21 @@ class CommitJournal:
         ``nResumeCommitId`` is the highest requested commit ID (0 if empty).
         ``bResumeUncertain`` is True if any commit has a ``requested``,
         ``applied``, or ``uncertain`` entry without a subsequent ``verified``
-        or ``resolved`` entry.
+        or ``resolved`` entry, or if the journal tail is torn or corrupt.
         """
-        recs = self.records()
-        if not recs:
-            return 0, False
-
-        last_requested_id = 0
+        recs, intact, torn_max_id = self._parse_journal()
+        last_requested_id = torn_max_id
         latest_state: dict[int, str] = {}
         for rec in recs:
-            if rec.state == "requested":
-                last_requested_id = max(last_requested_id, rec.commit_id)
-            else:
-                last_requested_id = max(last_requested_id, rec.commit_id)
+            last_requested_id = max(last_requested_id, rec.commit_id)
             latest_state[rec.commit_id] = rec.state
 
-        uncertain = any(st not in ("verified", "resolved") for st in latest_state.values())
+        if not recs and intact and torn_max_id <= 0:
+            return 0, False
+
+        uncertain = (not intact) or any(
+            st not in ("verified", "resolved") for st in latest_state.values()
+        )
         return last_requested_id, uncertain
 
     def next_commit_id(self) -> int:

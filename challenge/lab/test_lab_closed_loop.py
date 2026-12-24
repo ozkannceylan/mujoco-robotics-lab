@@ -237,3 +237,73 @@ def test_open_commit_non_plc_retract_failure_closes_plc_commit(
         assert any(r.state == "uncertain" and r.reason == "tracking" for r in gate.journal.records())
     finally:
         gate.close()
+
+
+def test_commit_journal_torn_tail_recovers_uncertain_without_id_reuse(tmp_path: Path) -> None:
+    """A crash-torn journal tail must fail closed and must not reuse the torn ID."""
+    journal = CommitJournal(tmp_path)
+    journal.record_requested(1, 2, "aspirate", "reservoir")
+    journal.record_applied(1, 2, "aspirate", "reservoir")
+    journal.record_verified(1, 2, "aspirate", "reservoir")
+    assert journal.recovery_state() == (1, False)
+
+    torn = '{"commit_id":2,"step_index":4,"op":"dispense","target":"A1","state":"requested"'
+    with journal.path.open("a", encoding="utf-8") as fh:
+        fh.write(torn)
+    restarted = CommitJournal(tmp_path)
+    resume_id, uncertain = restarted.recovery_state()
+    assert resume_id == 2
+    assert uncertain is True
+    assert restarted.next_commit_id() == 3
+    assert all(r.commit_id != 2 for r in restarted.records())
+
+
+def test_request_commit_remeasures_plate_shift_after_approach(tmp_path: Path) -> None:
+    """Pose shift that appears after the step-start refresh must still trip at commit."""
+    plan = reference_plan()
+    model, data, _ = load_lab_scene(include_person=False)
+    mujoco.mj_forward(model, data)
+    sites = {
+        s: site_xyz(data, model, s)
+        for s in ("T1", "reservoir", "A1", "A2", "A3", "A4", "A5", "A6", "drop")
+    }
+    seen_shifts: list[float] = []
+
+    def capture_commit_shift(_g: LabGate, inputs: dict) -> None:
+        if inputs.get("bCommitReq"):
+            seen_shifts.append(float(inputs["fPoseShiftM"]))
+
+    gate = LabGate(
+        "native",
+        model,
+        data,
+        plan,
+        sites,
+        tmp_path / "toctou_shift",
+        scan_overrides_fn=capture_commit_shift,
+    )
+    try:
+        gate.boot()
+        tip_id = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_SITE, "tip")
+        q_act, ok = solve_ik(model, data, tip_id, READY_SEED, gate.authorised_xyz(4))
+        assert ok
+        data.qpos[:6] = q_act
+        data.qvel[:] = 0.0
+        mujoco.mj_forward(model, data)
+
+        gate.refresh_pose(model, data)
+        assert gate.pose_shift_m < 0.002
+
+        plate_id = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_BODY, "plate")
+        model.body_pos[plate_id, 0] += 0.009
+        mujoco.mj_forward(model, data)
+
+        permit, _cid, resp = gate.request_commit(4)
+        assert len(seen_shifts) == 1
+        assert seen_shifts[0] >= 0.009 - 1e-9
+        assert permit is False
+        assert resp.bCommitPermit is False
+        assert resp.nFaultCode == 67108864
+        assert gate.permits == 0
+    finally:
+        gate.close()

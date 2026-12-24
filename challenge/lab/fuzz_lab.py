@@ -116,8 +116,6 @@ def _serialize_response(r: PLCResponse) -> dict[str, Any]:
 def _compare_responses(tag: str, rn: PLCResponse, ri: PLCResponse) -> list[str]:
     """Compare every response field between native and interpreter backends."""
     diffs: list[str] = []
-    if rn.host_failsafe != ri.host_failsafe:
-        diffs.append(f"{tag}: host_failsafe native={rn.host_failsafe} != interp={ri.host_failsafe}")
     if rn.host_failsafe or ri.host_failsafe:
         diffs.append(f"{tag}: unexpected host_failsafe nat={rn.error!r} int={ri.error!r}")
     if rn.error != ri.error:
@@ -235,6 +233,7 @@ class _BackendTracker:
                 and is_human
                 and token_valid
                 and (disp in (1, 2))
+                and (not r.bLatched)
             )
             if not valid_human_clear:
                 self._record_violation(

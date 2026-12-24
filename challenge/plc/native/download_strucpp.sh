@@ -98,10 +98,41 @@ if [[ "$ACTUAL_SHA256" != "$EXPECTED_SHA256" ]]; then
     exit 1
 fi
 
+if ! command -v tar >/dev/null 2>&1; then
+    echo "Error: tar is required to extract STruC++." >&2
+    exit 1
+fi
+
 mkdir -p "$DEST"
 DEST_ABS="$(cd "$DEST" && pwd)"
+EXTRACT_TMP="$(mktemp -d "$DEST_ABS/.extract.XXXXXX")"
+cleanup_extract() {
+    if [[ -n "${EXTRACT_TMP:-}" && -d "$EXTRACT_TMP" ]]; then
+        rm -rf "$EXTRACT_TMP"
+    fi
+    cleanup
+}
+trap cleanup_extract EXIT
 
-tar -xzf "$TARBALL_PATH" -C "$DEST_ABS"
+tar -xzf "$TARBALL_PATH" -C "$EXTRACT_TMP"
+
+TMP_BIN="$EXTRACT_TMP/strucpp/strucpp"
+TMP_INC="$EXTRACT_TMP/strucpp/runtime/include"
+if [[ ! -x "$TMP_BIN" ]]; then
+    echo "Error: extracted STruC++ binary is missing or not executable: $TMP_BIN" >&2
+    exit 1
+fi
+if [[ ! -f "$TMP_INC/iec_types.hpp" ]]; then
+    echo "Error: extracted STruC++ runtime header missing: $TMP_INC/iec_types.hpp" >&2
+    exit 1
+fi
+if ! "$TMP_BIN" --version >/dev/null 2>&1; then
+    echo "Error: extracted STruC++ binary failed to run: $TMP_BIN --version" >&2
+    exit 1
+fi
+
+rm -rf "$DEST_ABS/strucpp"
+mv "$EXTRACT_TMP/strucpp" "$DEST_ABS/strucpp"
 
 BIN_PATH="$DEST_ABS/strucpp/strucpp"
 INC_DIR="$DEST_ABS/strucpp/runtime/include"

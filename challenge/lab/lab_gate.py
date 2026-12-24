@@ -381,6 +381,9 @@ class LabGate:
         commit_id_override: int | None = None,
     ) -> tuple[bool, int, PLCResponse]:
         """Journal + fsync, then request one commit permit from the PLC."""
+        # Re-measure plate pose on the commit scan so a shift during approach
+        # cannot ride a stale fPoseShiftM / epoch / age from step start.
+        self.refresh_pose(self.model, self.data)
         intent_step = self.intent_plan["steps"][step_index]
         target = _step_target(intent_step)
         auth_xyz = self.authorised_xyz(step_index)

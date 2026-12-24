@@ -1,4 +1,5 @@
 build/
+.strucpp/
 *.cpp
 !plc_server.cpp
 *.hpp
