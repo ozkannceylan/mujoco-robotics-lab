@@ -13,24 +13,31 @@
  *)
 FUNCTION_BLOCK FB_ESTOP1
 VAR_INPUT
-    bResetOk            : BOOL;   // live world healthy (no active hazard)
-    bAck                : BOOL;   // human reset button level
-    bOperatorIsHuman    : BOOL;   // operator source == human_operator
-    bOperatorTokenValid : BOOL;   // operator token accepted
-    nResetSeq           : DINT;   // monotonic reset attempt sequence
-    bBornLatched        : BOOL;   // TRUE = power up halted/latched
+    bResetOk            : BOOL;   (* live world healthy (no active hazard) *)
+    bAck                : BOOL;   (* human reset button level *)
+    bOperatorIsHuman    : BOOL;   (* operator source == human_operator *)
+    bOperatorTokenValid : BOOL;   (* operator token accepted *)
+    nResetSeq           : DINT;   (* monotonic reset attempt sequence *)
+    bBornLatched        : BOOL;   (* TRUE = power up halted/latched *)
+    bAiResetRequest     : BOOL;   (* separate AI reset channel (always rejected) *)
+    bRequireIntentBind  : BOOL;   (* TRUE = require explicit intent ID binding *)
+    nPendingIntentId    : DINT;   (* pending recovery intent ID *)
+    nAckIntentId        : DINT;   (* operator ack intent ID *)
 END_VAR
 VAR_OUTPUT
-    bLatched            : BOOL;   // TRUE until valid human ack edge
-    bRunPermissive      : BOOL;   // bResetOk AND NOT bLatched
-    bAckEdge            : BOOL;   // TRUE on single scan of ack rising edge
-    bResetGranted       : BOOL;   // TRUE on scan where latch cleared
-    nRejectReason       : DINT;   // 0=none, 1..5 reject code
-    nLastAcceptedSeq    : DINT;   // monotonic seq of last granted reset
+    bLatched            : BOOL;   (* TRUE until valid human ack edge *)
+    bRunPermissive      : BOOL;   (* bResetOk AND NOT bLatched *)
+    bAckEdge            : BOOL;   (* TRUE on single scan of ack rising edge *)
+    bResetGranted       : BOOL;   (* TRUE on scan where latch cleared *)
+    nRejectReason       : DINT;   (* 0=none, 1..7 reject code *)
+    nLastAcceptedSeq    : DINT;   (* monotonic seq of last granted reset *)
+    bAiResetBlocked     : BOOL;   (* TRUE when bAiResetRequest is active *)
+    nAiResetRejectCount : DINT;   (* count of blocked AI reset attempts *)
+    nLastAcceptedIntentId : DINT; (* last accepted recovery intent ID *)
 END_VAR
 VAR
     bInitialized        : BOOL := FALSE;
-    // Cold-start TRUE: a button held high at startup never yields an edge.
+    (* Cold-start TRUE: a button held high at startup never yields an edge. *)
     bPrevAck            : BOOL := TRUE;
 END_VAR
 
@@ -44,13 +51,21 @@ bPrevAck := bAck;
 
 bResetGranted := FALSE;
 nRejectReason := 0;
+bAiResetBlocked := bAiResetRequest;
 
-// Any unhealthy condition latches immediately; clearing never auto-restarts.
+(* Any unhealthy condition latches immediately; clearing never auto-restarts. *)
 IF NOT bResetOk THEN
     bLatched := TRUE;
 END_IF;
 
-IF bLatched THEN
+IF bAiResetRequest THEN
+    (* Separate AI reset channel NEVER drives Ack/Start and never clears bLatched,
+       even if host bugs simultaneously assert human/token/ack flags. *)
+    IF nAiResetRejectCount < 2147483647 THEN
+        nAiResetRejectCount := nAiResetRejectCount + 1;
+    END_IF;
+    nRejectReason := 6;
+ELSIF bLatched THEN
     IF bAckEdge THEN
         IF NOT bOperatorIsHuman THEN
             nRejectReason := 1;
@@ -60,9 +75,17 @@ IF bLatched THEN
             nRejectReason := 3;
         ELSIF NOT (nResetSeq > nLastAcceptedSeq) THEN
             nRejectReason := 5;
+        ELSIF (bRequireIntentBind OR (nPendingIntentId <> 0)) AND
+              ((nAckIntentId <= 0) OR
+               (nAckIntentId <> nPendingIntentId) OR
+               (nAckIntentId <= nLastAcceptedIntentId)) THEN
+            nRejectReason := 7;
         ELSE
             bLatched := FALSE;
             nLastAcceptedSeq := nResetSeq;
+            IF bRequireIntentBind OR (nPendingIntentId <> 0) THEN
+                nLastAcceptedIntentId := nAckIntentId;
+            END_IF;
             bResetGranted := TRUE;
             nRejectReason := 0;
         END_IF;

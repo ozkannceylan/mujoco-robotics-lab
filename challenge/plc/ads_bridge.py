@@ -75,6 +75,45 @@ INPUT_SYMBOLS: tuple[str, ...] = (
     "GVL_IO.bOperatorTokenValid",
     "GVL_IO.nResetSeq",
     "GVL_IO.bBypassRequest",
+    "GVL_IO.fStopTimeSec",
+    "GVL_IO.fUpstreamDelaySec",
+    "GVL_IO.fEnvelopeOverrunM",
+    "GVL_IO.fRobotApproachSpeed",
+    "GVL_IO.bModeAuto",
+    "GVL_IO.bModeManual",
+    "GVL_IO.bModeRemote",
+    "GVL_IO.nEnablingPos",
+    "GVL_IO.fTcpSpeed",
+    "GVL_IO.fPropTcpSpeed",
+    "GVL_IO.bEstopChA",
+    "GVL_IO.bEstopChB",
+    "GVL_IO.bProtectiveStop",
+    "GVL_IO.bNormalStop",
+    "GVL_IO.bMonitorStandstill",
+    "GVL_IO.fStandstillDriftMaxRad",
+    "GVL_IO.bEnableSafetyPlanes",
+    "GVL_IO.fTcpX",
+    "GVL_IO.fTcpY",
+    "GVL_IO.fTcpZ",
+    "GVL_IO.fTcpVx",
+    "GVL_IO.fTcpVy",
+    "GVL_IO.fTcpVz",
+    "GVL_IO.fPlaneNormalX",
+    "GVL_IO.fPlaneNormalY",
+    "GVL_IO.fPlaneNormalZ",
+    "GVL_IO.fPlaneOffset",
+    "GVL_IO.fPlaneMarginM",
+    "GVL_IO.bFsoeConnOk",
+    "GVL_IO.nFsoeComErr",
+    "GVL_IO.fFsoeWatchdogAge",
+    "GVL_IO.fFsoeWatchdogMax",
+    "GVL_IO.bTestPulseEnabled",
+    "GVL_IO.bTestPulseCmd",
+    "GVL_IO.bTestPulseEcho",
+    "GVL_IO.bAiResetRequest",
+    "GVL_IO.bRequireIntentBind",
+    "GVL_IO.nPendingIntentId",
+    "GVL_IO.nAckIntentId",
 )
 
 OUTPUT_SYMBOLS: tuple[str, ...] = (
@@ -97,6 +136,11 @@ OUTPUT_SYMBOLS: tuple[str, ...] = (
     "GVL_IO.bZoneBreach",
     "GVL_IO.bZoneWarning",
     "GVL_IO.bDualChannelFault",
+    "GVL_IO.bTestPulseFault",
+    "GVL_IO.bAiResetBlocked",
+    "GVL_IO.nAiResetRejectCount",
+    "GVL_IO.nLastAcceptedIntentId",
+    "GVL_IO.bAutoOverspeedFault",
 )
 
 
@@ -144,6 +188,11 @@ class BridgeOutput:
     bZoneBreach: bool
     bZoneWarning: bool
     bDualChannelFault: bool
+    bTestPulseFault: bool = False
+    bAiResetBlocked: bool = False
+    nAiResetRejectCount: int = 0
+    nLastAcceptedIntentId: int = 0
+    bAutoOverspeedFault: bool = False
     stale: bool = False
 
 
@@ -171,6 +220,11 @@ def fail_safe_output() -> BridgeOutput:
         bZoneBreach=False,
         bZoneWarning=False,
         bDualChannelFault=False,
+        bTestPulseFault=False,
+        bAiResetBlocked=False,
+        nAiResetRejectCount=0,
+        nLastAcceptedIntentId=0,
+        bAutoOverspeedFault=False,
         stale=True,
     )
 
@@ -368,6 +422,11 @@ class TwinCATADSBridge:
                 bZoneBreach=bool(raw["GVL_IO.bZoneBreach"]),
                 bZoneWarning=bool(raw["GVL_IO.bZoneWarning"]),
                 bDualChannelFault=bool(raw["GVL_IO.bDualChannelFault"]),
+                bTestPulseFault=bool(raw["GVL_IO.bTestPulseFault"]),
+                bAiResetBlocked=bool(raw["GVL_IO.bAiResetBlocked"]),
+                nAiResetRejectCount=int(raw["GVL_IO.nAiResetRejectCount"]),
+                nLastAcceptedIntentId=int(raw["GVL_IO.nLastAcceptedIntentId"]),
+                bAutoOverspeedFault=bool(raw["GVL_IO.bAutoOverspeedFault"]),
                 stale=False,
             )
         except Exception:

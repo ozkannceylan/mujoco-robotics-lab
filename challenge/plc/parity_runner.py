@@ -46,6 +46,8 @@ REJECT_NAMES: dict[int, str] = {
     3: "HAZARD_OR_FAULT_ACTIVE",
     4: "STUCK_ACK_IGNORED",
     5: "REPLAYED_OR_MISSING_SEQ",
+    6: "AI_RESET_FORBIDDEN",
+    7: "INTENT_MISMATCH",
 }
 
 KIN_HAZARD_REASONS = frozenset({

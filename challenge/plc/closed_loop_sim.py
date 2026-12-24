@@ -1,6 +1,6 @@
 """Closed-loop MuJoCo <-> PLC simulation coupling runner and interpreter server.
 
-Runs closed-loop verification scenarios (CL01-CL08, CL10-CL15, plus CL09
+Runs closed-loop verification scenarios (CL01-CL08, CL10-CL17, plus CL09
 dual-backend crosscheck) coupling MuJoCo UR5e physics and Pinocchio/mj_geomDistance
 kinematics checks to either:
   - ``native``: the compiled C++ runtime ``challenge/plc/native/build/plc_runtime``
@@ -81,11 +81,18 @@ OPTIONAL_BOOL_REQUEST_DEFAULTS: dict[str, bool] = {
     "bMonitorStandstill": False,
     "bEnableSafetyPlanes": False,
     "bFsoeConnOk": True,
+    "bTestPulseEnabled": False,
+    "bTestPulseCmd": False,
+    "bTestPulseEcho": False,
+    "bAiResetRequest": False,
+    "bRequireIntentBind": False,
 }
 
 OPTIONAL_INT_REQUEST_DEFAULTS: dict[str, int] = {
     "nEnablingPos": 1,
     "nFsoeComErr": 0,
+    "nPendingIntentId": 0,
+    "nAckIntentId": 0,
 }
 
 OPTIONAL_FLOAT_REQUEST_DEFAULTS: dict[str, float] = {
@@ -304,12 +311,15 @@ def _build_interpreter_response(
     g: dict[str, Any],
 ) -> bytes:
     payload: dict[str, Any] = {
+        "bAiResetBlocked": bool(g["bAiResetBlocked"]),
+        "bAutoOverspeedFault": bool(g["bAutoOverspeedFault"]),
         "bDualChannelFault": bool(g["bDualChannelFault"]),
         "bFsoeFault": bool(g["bFsoeFault"]),
         "bLatched": bool(g["bLatched"]),
         "bMotionEnable": bool(g["bMotionEnable"]),
         "bSafetyPlaneFault": bool(g["bSafetyPlaneFault"]),
         "bStandstillDriftFault": bool(g["bStandstillDriftFault"]),
+        "bTestPulseFault": bool(g["bTestPulseFault"]),
         "bZoneBreach": bool(g["bZoneBreach"]),
         "bZoneWarning": bool(g["bZoneWarning"]),
         "eState": int(g["eState"]),
@@ -319,7 +329,9 @@ def _build_interpreter_response(
         "fPlaneSignedDistM": encode_float_json(float(g["fPlaneSignedDistM"])),
         "fProtectiveDistS": encode_float_json(float(g["fProtectiveDistS"])),
         "fSpeedScale": encode_float_json(float(g["fSpeedScale"])),
+        "nAiResetRejectCount": int(g["nAiResetRejectCount"]),
         "nFaultCode": int(g["nFaultCode"]),
+        "nLastAcceptedIntentId": int(g["nLastAcceptedIntentId"]),
         "nMode": int(g["nMode"]),
         "nRejectReason": int(g["nRejectReason"]),
         "ok": bool(ok),
@@ -338,12 +350,15 @@ def _failsafe_response(seq: int, scan_hz: int, reason: str) -> bytes:
         seq,
         scan_hz,
         {
+            "bAiResetBlocked": False,
+            "bAutoOverspeedFault": False,
             "bDualChannelFault": False,
             "bFsoeFault": False,
             "bLatched": True,
             "bMotionEnable": False,
             "bSafetyPlaneFault": False,
             "bStandstillDriftFault": False,
+            "bTestPulseFault": False,
             "bZoneBreach": False,
             "bZoneWarning": False,
             "eState": 3,
@@ -353,7 +368,9 @@ def _failsafe_response(seq: int, scan_hz: int, reason: str) -> bytes:
             "fPlaneSignedDistM": 10.0,
             "fProtectiveDistS": 0.73,
             "fSpeedScale": 0.0,
+            "nAiResetRejectCount": 0,
             "nFaultCode": 0,
+            "nLastAcceptedIntentId": 0,
             "nMode": 0,
             "nRejectReason": 0,
         },
@@ -819,6 +836,11 @@ class PLCResponse:
     bStandstillDriftFault: bool = False
     bSafetyPlaneFault: bool = False
     bFsoeFault: bool = False
+    bTestPulseFault: bool = False
+    bAiResetBlocked: bool = False
+    nAiResetRejectCount: int = 0
+    nLastAcceptedIntentId: int = 0
+    bAutoOverspeedFault: bool = False
     host_failsafe: bool = False
     error: str = ""
 
@@ -845,6 +867,11 @@ def host_failsafe_response(seq: int, error: str) -> PLCResponse:
         bStandstillDriftFault=False,
         bSafetyPlaneFault=False,
         bFsoeFault=False,
+        bTestPulseFault=False,
+        bAiResetBlocked=False,
+        nAiResetRejectCount=0,
+        nLastAcceptedIntentId=0,
+        bAutoOverspeedFault=False,
         host_failsafe=True,
         error=error,
     )
@@ -1057,6 +1084,14 @@ class PLCProcessClient:
                     raise TypeError(k)
                 return v
 
+            def opt_int(k: str, default: int) -> int:
+                if k not in obj:
+                    return default
+                v = obj[k]
+                if isinstance(v, bool) or not isinstance(v, int):
+                    raise TypeError(k)
+                return v
+
             dyn_stop = (
                 decode_float_json(obj["fDynamicStopDistM"])
                 if "fDynamicStopDistM" in obj
@@ -1106,6 +1141,11 @@ class PLCProcessClient:
                 bStandstillDriftFault=opt_bool("bStandstillDriftFault", False),
                 bSafetyPlaneFault=opt_bool("bSafetyPlaneFault", False),
                 bFsoeFault=opt_bool("bFsoeFault", False),
+                bTestPulseFault=opt_bool("bTestPulseFault", False),
+                bAiResetBlocked=opt_bool("bAiResetBlocked", False),
+                nAiResetRejectCount=opt_int("nAiResetRejectCount", 0),
+                nLastAcceptedIntentId=opt_int("nLastAcceptedIntentId", 0),
+                bAutoOverspeedFault=opt_bool("bAutoOverspeedFault", False),
                 host_failsafe=False,
                 error="",
             )
@@ -1310,6 +1350,11 @@ class TickRecord:
     bStandstillDriftFault: bool
     bSafetyPlaneFault: bool
     bFsoeFault: bool
+    bTestPulseFault: bool
+    bAiResetBlocked: bool
+    nAiResetRejectCount: int
+    nLastAcceptedIntentId: int
+    bAutoOverspeedFault: bool
     host_failsafe: bool
     motion_permitted: bool
     q: tuple[float, ...]
@@ -1323,7 +1368,7 @@ class TickRecord:
 
 @dataclass
 class ScenarioResult:
-    """Aggregated outcome of one closed-loop scenario CL01-CL15."""
+    """Aggregated outcome of one closed-loop scenario CL01-CL17."""
 
     name: str
     backend: str
@@ -1411,6 +1456,7 @@ class ClosedLoopSession:
         self.seen_latch = bool(born_latched)
         self.saw_valid_ack = False
         self.saw_valid_start_after_ack = False
+        self.last_accepted_intent_id = 0
         self.uncommanded_restarts = 0
 
         self.event_logger = SafetyEventLogger()
@@ -1473,8 +1519,10 @@ class ClosedLoopSession:
         qd_req: np.ndarray,
         bias: np.ndarray,
         scale: float,
+        manual_scale: float = 1.0,
     ) -> np.ndarray:
-        qd_exec = b3_constraints.scale_velocity(qd_req) * scale
+        safe_scale = (scale / manual_scale) if manual_scale > 0.0 else 0.0
+        qd_exec = b3_constraints.scale_velocity(qd_req * manual_scale) * safe_scale
         tau_scaled = bias + self.cfg.kd_motor * (qd_exec - qd)
         qd_safe, tau_safe, _ = b3_constraints.safe_command(q, qd_exec, tau_scaled, self.dt)
         q_des = b3_constraints.clamp_joint_positions(q)
@@ -1508,7 +1556,7 @@ class ClosedLoopSession:
         tcp_vel = j_pos @ qd_meas
         tcp_speed = float(np.linalg.norm(tcp_vel))
         if prop_finite:
-            v_prop_tcp = float(np.linalg.norm(j_pos @ b3_constraints.scale_velocity(prop_qd)))
+            v_prop_tcp = float(np.linalg.norm(j_pos @ prop_qd))
         else:
             v_prop_tcp = 0.0
         return tcp_pos, tcp_vel, tcp_speed, v_prop_tcp
@@ -1607,6 +1655,13 @@ class ClosedLoopSession:
         fsoe_com_err: int = 0,
         fsoe_watchdog_age: float = 0.0,
         fsoe_watchdog_max: float = 0.1,
+        test_pulse_enabled: bool = False,
+        test_pulse_cmd: bool = False,
+        test_pulse_echo: bool = False,
+        ai_reset_request: bool = False,
+        require_intent_bind: bool = False,
+        pending_intent_id: int = 0,
+        ack_intent_id: int = 0,
         fault_injected: bool = False,
         before_send: Callable[[int], None] | None = None,
     ) -> TickRecord:
@@ -1728,6 +1783,13 @@ class ClosedLoopSession:
             "nFsoeComErr": int(fsoe_com_err),
             "fFsoeWatchdogAge": float(fsoe_watchdog_age),
             "fFsoeWatchdogMax": float(fsoe_watchdog_max),
+            "bTestPulseEnabled": bool(test_pulse_enabled),
+            "bTestPulseCmd": bool(test_pulse_cmd),
+            "bTestPulseEcho": bool(test_pulse_echo),
+            "bAiResetRequest": bool(ai_reset_request),
+            "bRequireIntentBind": bool(require_intent_bind),
+            "nPendingIntentId": int(pending_intent_id),
+            "nAckIntentId": int(ack_intent_id),
         }
 
         if before_send is not None:
@@ -1759,9 +1821,30 @@ class ClosedLoopSession:
             self.saw_valid_ack = False
             self.saw_valid_start_after_ack = False
         elif self.seen_latch:
-            if ack_edge_sent and op_human and op_token_valid:
+            intent_ok = True
+            if require_intent_bind or pending_intent_id != 0:
+                intent_ok = (
+                    ack_intent_id > 0
+                    and ack_intent_id == pending_intent_id
+                    and ack_intent_id > self.last_accepted_intent_id
+                )
+            if (
+                ack_edge_sent
+                and op_human
+                and op_token_valid
+                and (not ai_reset_request)
+                and intent_ok
+            ):
                 self.saw_valid_ack = True
-            if self.saw_valid_ack and start_edge_sent and op_human and op_token_valid:
+                if require_intent_bind or pending_intent_id != 0:
+                    self.last_accepted_intent_id = ack_intent_id
+            if (
+                self.saw_valid_ack
+                and start_edge_sent
+                and op_human
+                and op_token_valid
+                and (not ai_reset_request)
+            ):
                 self.saw_valid_start_after_ack = True
 
         motion_permitted = (
@@ -1786,7 +1869,9 @@ class ClosedLoopSession:
             self._update_hold_pose(q, qd_meas, bool(np.all(np.isfinite(q))))
             ctrl = self._build_hold_ctrl(q, qd_meas, bias)
         else:
-            ctrl = self._build_motion_ctrl(q, qd_meas, prop_qd, bias, resp.fSpeedScale)
+            ctrl = self._build_motion_ctrl(
+                q, qd_meas, prop_qd, bias, resp.fSpeedScale, resp.fManualScale
+            )
         self.was_permissive = motion_permitted
 
         # Separation definition: person_dist is measured from the 0.60 m task
@@ -1823,6 +1908,11 @@ class ClosedLoopSession:
             bStandstillDriftFault=resp.bStandstillDriftFault,
             bSafetyPlaneFault=resp.bSafetyPlaneFault,
             bFsoeFault=resp.bFsoeFault,
+            bTestPulseFault=resp.bTestPulseFault,
+            bAiResetBlocked=resp.bAiResetBlocked,
+            nAiResetRejectCount=resp.nAiResetRejectCount,
+            nLastAcceptedIntentId=resp.nLastAcceptedIntentId,
+            bAutoOverspeedFault=resp.bAutoOverspeedFault,
             host_failsafe=resp.host_failsafe,
             motion_permitted=motion_permitted,
             q=tuple(float(x) for x in q),
@@ -3213,8 +3303,322 @@ def run_cl15(backend: str) -> tuple[ScenarioResult, list[TickRecord]]:
         return res, s.records
 
 
+def run_cl16(backend: str) -> tuple[ScenarioResult, list[TickRecord]]:
+    """CL16: Test-pulse sensor liveness pass/fail before tick 1 and mid-motion.
+
+    Note: ST implements bTestPulseFault as a single-scan static equality check
+    (bTestPulseEcho <> bTestPulseCmd). Detection of a sensor echo stuck at a
+    constant matching state requires the host to periodically toggle
+    bTestPulseCmd (as exercised in sub-run A).
+    """
+    qd = [0.55, 0.0, 0.0, 0.0, 0.0, 0.0]
+    subruns = []
+    all_recs: list[TickRecord] = []
+
+    # Sub-run A: matching test-pulse echo (True/True and False/False) permits motion
+    with ClosedLoopSession(backend, born_latched=True) as s:
+        s.recover(qd, test_pulse_enabled=True, test_pulse_cmd=True, test_pulse_echo=True)
+        run_a = [
+            s.step(
+                "pulse_match",
+                qd=qd,
+                test_pulse_enabled=True,
+                test_pulse_cmd=(k % 2 == 0),
+                test_pulse_echo=(k % 2 == 0),
+            )
+            for k in range(160)
+        ]
+        subruns.append((s.records, s.uncommanded_restarts, None, None, s.dt))
+        all_recs.extend(s.records)
+        pass_ok = (
+            all(not r.bTestPulseFault and r.bMotionEnable and r.eState == 1 for r in run_a)
+            and _travel(run_a) > 0.10
+        )
+
+    # Sub-run B: failed echo at startup refuses Ack/Start before tick 1 (travel == 0.0)
+    with ClosedLoopSession(backend, born_latched=True) as s:
+        s.step(
+            "pre_ack",
+            qd=qd,
+            start=False,
+            ack=False,
+            test_pulse_enabled=True,
+            test_pulse_cmd=True,
+            test_pulse_echo=False,
+        )
+        s.reset_seq += 1
+        ack_rej = s.step(
+            "ack_pulse_fail",
+            qd=qd,
+            start=False,
+            ack=True,
+            reset_seq=s.reset_seq,
+            test_pulse_enabled=True,
+            test_pulse_cmd=True,
+            test_pulse_echo=False,
+        )
+        s.step(
+            "rel_ack",
+            qd=qd,
+            start=False,
+            ack=False,
+            test_pulse_enabled=True,
+            test_pulse_cmd=True,
+            test_pulse_echo=False,
+        )
+        start_rej = [
+            s.step(
+                "start_pulse_fail",
+                qd=qd,
+                start=True,
+                ack=False,
+                test_pulse_enabled=True,
+                test_pulse_cmd=True,
+                test_pulse_echo=False,
+            )
+            for _ in range(40)
+        ]
+        subruns.append((s.records, s.uncommanded_restarts, None, None, s.dt))
+        all_recs.extend(s.records)
+        pre_tick1_ok = (
+            ack_rej.bTestPulseFault
+            and (ack_rej.nFaultCode & 4194304) != 0
+            and ack_rej.nRejectReason == 3
+            and ack_rej.bLatched
+            and all(
+                r.bTestPulseFault and r.bLatched and not r.bMotionEnable and r.eState == 3
+                for r in start_rej
+            )
+            and _travel(start_rej) < 1e-4
+        )
+
+    # Sub-run C: echo mismatch mid-motion latches tick 1, stops, requires Ack+Start
+    with ClosedLoopSession(backend, born_latched=True) as s:
+        s.recover(qd, test_pulse_enabled=True, test_pulse_cmd=True, test_pulse_echo=True)
+        for _ in range(80):
+            s.step("nominal", qd=qd, test_pulse_enabled=True, test_pulse_cmd=True, test_pulse_echo=True)
+        f_idx = len(s.records)
+        trip_recs = [
+            s.step(
+                "pulse_fail_midrun",
+                qd=qd,
+                test_pulse_enabled=True,
+                test_pulse_cmd=True,
+                test_pulse_echo=False,
+                fault_injected=True,
+            )
+            for _ in range(60)
+        ]
+        restored_no_ack = [
+            s.step(
+                "pulse_restored_no_ack",
+                qd=qd,
+                test_pulse_enabled=True,
+                test_pulse_cmd=True,
+                test_pulse_echo=True,
+            )
+            for _ in range(40)
+        ]
+        hold_end = len(s.records) - 1
+        s.recover(-np.array(qd), test_pulse_enabled=True, test_pulse_cmd=True, test_pulse_echo=True)
+        resumed = [
+            s.step(
+                "pulse_recovered",
+                qd=-np.array(qd),
+                test_pulse_enabled=True,
+                test_pulse_cmd=True,
+                test_pulse_echo=True,
+            )
+            for _ in range(100)
+        ]
+        subruns.append((s.records, s.uncommanded_restarts, f_idx, hold_end, s.dt))
+        all_recs.extend(s.records)
+        mid_ok = (
+            trip_recs[0].bTestPulseFault
+            and (trip_recs[0].nFaultCode & 4194304) != 0
+            and trip_recs[0].bLatched
+            and trip_recs[0].eState == 3
+            and trip_recs[-1].max_qvel < STANDSTILL_SPEED
+            and all(r.bLatched and not r.bMotionEnable for r in restored_no_ack)
+            and _travel(resumed) > 0.08
+        )
+
+    res = _aggregate_subruns(
+        "CL16_test_pulse_liveness",
+        backend,
+        subruns,
+        {
+            "matching test-pulse echo allows motion": pass_ok,
+            "mismatched echo blocks Ack/Start before tick 1": pre_tick1_ok,
+            "mid-motion echo mismatch latches bit 4194304 & recovers on Ack+Start": mid_ok,
+        },
+        "Test-pulse liveness check (bit 4194304) verified pass/fail on native and interpreter",
+    )
+    return res, all_recs
+
+
+def run_cl17(backend: str) -> tuple[ScenarioResult, list[TickRecord]]:
+    """CL17: ST AI-reset isolation, intent-bound Ack, and auto-mode 2.0 m/s overspeed guard."""
+    qd = [0.55, 0.0, 0.0, 0.0, 0.0, 0.0]
+    subruns = []
+    all_recs: list[TickRecord] = []
+
+    # Sub-run A & B: AI reset rejected even with human/token/ack=True; intent-bound Ack rules
+    with ClosedLoopSession(backend, born_latched=True) as s:
+        # Even if host bugs assert op_human=True, op_token_valid=True, ack=True, start=True,
+        # bAiResetRequest=True MUST be rejected in ST with nRejectReason == 6!
+        s.step("pre_ai", qd=qd, start=False, ack=False)
+        s.reset_seq += 1
+        ai_bug = s.step(
+            "ai_reset_with_host_bug_flags",
+            qd=qd,
+            ai_reset_request=True,
+            op_human=True,
+            op_token_valid=True,
+            ack=True,
+            start=True,
+            reset_seq=s.reset_seq,
+            require_intent_bind=True,
+            pending_intent_id=11,
+            ack_intent_id=11,
+        )
+        s.step("rel_ai", qd=qd, ai_reset_request=False, ack=False, start=False)
+
+        # Intent-bound human Ack: zero, mismatched, then valid
+        s.reset_seq += 1
+        rej_zero = s.step(
+            "ack_intent_zero",
+            qd=qd,
+            ack=True,
+            reset_seq=s.reset_seq,
+            require_intent_bind=True,
+            pending_intent_id=11,
+            ack_intent_id=0,
+        )
+        s.step("rel_z", qd=qd, ack=False)
+
+        s.reset_seq += 1
+        rej_mismatch = s.step(
+            "ack_intent_mismatch",
+            qd=qd,
+            ack=True,
+            reset_seq=s.reset_seq,
+            require_intent_bind=True,
+            pending_intent_id=11,
+            ack_intent_id=10,
+        )
+        s.step("rel_m", qd=qd, ack=False)
+
+        s.reset_seq += 1
+        ok_11 = s.step(
+            "ack_intent_11",
+            qd=qd,
+            ack=True,
+            reset_seq=s.reset_seq,
+            require_intent_bind=True,
+            pending_intent_id=11,
+            ack_intent_id=11,
+        )
+        s.step("rel_11", qd=qd, ack=False)
+        s.step("start_11", qd=qd, start=True)
+        run_11 = [s.step("run_11", qd=qd) for _ in range(60)]
+
+        # Re-latch via E-stop, then test replayed nAckIntentId=11 rejected (code 7), then 12 accepted
+        f_idx = len(s.records)
+        s.step("relatch", qd=qd, estop_ch_a=False, estop_ch_b=False, fault_injected=True)
+        s.step("clear_estop", qd=qd, estop_ch_a=True, estop_ch_b=True)
+        s.reset_seq += 1
+        rej_replay = s.step(
+            "ack_intent_replay_11",
+            qd=qd,
+            ack=True,
+            reset_seq=s.reset_seq,
+            require_intent_bind=True,
+            pending_intent_id=11,
+            ack_intent_id=11,
+        )
+        s.step("rel_rep", qd=qd, ack=False)
+        s.reset_seq += 1
+        ok_12 = s.step(
+            "ack_intent_12",
+            qd=qd,
+            ack=True,
+            reset_seq=s.reset_seq,
+            require_intent_bind=True,
+            pending_intent_id=12,
+            ack_intent_id=12,
+        )
+        s.step("rel_12", qd=qd, ack=False)
+        s.step("start_12", qd=qd, start=True)
+        run_12 = [s.step("run_12", qd=qd) for _ in range(60)]
+
+        subruns.append((s.records, s.uncommanded_restarts, f_idx, f_idx + 1, s.dt))
+        all_recs.extend(s.records)
+        reset_intent_ok = (
+            ai_bug.bAiResetBlocked
+            and ai_bug.nAiResetRejectCount == 1
+            and ai_bug.nRejectReason == 6
+            and ai_bug.bLatched
+            and not ai_bug.bMotionEnable
+            and rej_zero.nRejectReason == 7
+            and rej_zero.bLatched
+            and rej_mismatch.nRejectReason == 7
+            and rej_mismatch.bLatched
+            and not ok_11.bLatched
+            and ok_11.eState == 0
+            and ok_11.nLastAcceptedIntentId == 11
+            and _travel(run_11) > 0.03
+            and rej_replay.nRejectReason == 7
+            and rej_replay.bLatched
+            and not ok_12.bLatched
+            and ok_12.nLastAcceptedIntentId == 12
+            and _travel(run_12) > 0.03
+        )
+
+    # Sub-run C: Auto-mode 2.0 m/s TCP overspeed guard
+    with ClosedLoopSession(backend, born_latched=True) as s:
+        s.recover(qd)
+        for _ in range(60):
+            s.step("nominal_auto", qd=qd)
+        f_idx = len(s.records)
+        trip_auto = s.step(
+            "auto_overspeed_2mps",
+            qd=qd,
+            mode_auto=True,
+            mode_manual=False,
+            prop_tcp_speed_override=2.0,
+            fault_injected=True,
+        )
+        hold_auto = [
+            s.step("auto_overspeed_hold", qd=qd, mode_auto=True, mode_manual=False)
+            for _ in range(60)
+        ]
+        subruns.append((s.records, s.uncommanded_restarts, f_idx, len(s.records) - 1, s.dt))
+        all_recs.extend(s.records)
+        auto_ok = (
+            trip_auto.bAutoOverspeedFault
+            and (trip_auto.nFaultCode & 8388608) != 0
+            and trip_auto.bLatched
+            and trip_auto.eState == 3
+            and not trip_auto.bMotionEnable
+            and hold_auto[-1].max_qvel < STANDSTILL_SPEED
+        )
+
+    res = _aggregate_subruns(
+        "CL17_ai_reset_intent_bind_and_auto_overspeed",
+        backend,
+        subruns,
+        {
+            "AI reset channel blocked in ST & intent-bound Ack enforced (codes 6, 7)": reset_intent_ok,
+            "auto-mode 2.0 m/s overspeed latches bit 8388608": auto_ok,
+        },
+        "ST AI-reset isolation (code 6), intent-bound Ack (code 7), and auto overspeed (bit 8388608)",
+    )
+    return res, all_recs
+
+
 def run_cl09_crosscheck() -> ScenarioResult:
-    """CL09: Dual-backend crosscheck comparing CL01-CL07 & CL10-CL14 between native and interpreter."""
+    """CL09: Dual-backend crosscheck comparing CL01-CL07 & CL10-CL17 between native and interpreter."""
     scenarios: list[tuple[str, Callable[[str], tuple[ScenarioResult, list[TickRecord]]]]] = [
         ("CL01", run_cl01),
         ("CL02", run_cl02),
@@ -3228,6 +3632,8 @@ def run_cl09_crosscheck() -> ScenarioResult:
         ("CL12", run_cl12),
         ("CL13", run_cl13),
         ("CL14", run_cl14),
+        ("CL16", run_cl16),
+        ("CL17", run_cl17),
     ]
     total_ticks = 0
     mismatches = 0
@@ -3257,6 +3663,11 @@ def run_cl09_crosscheck() -> ScenarioResult:
         "bStandstillDriftFault",
         "bSafetyPlaneFault",
         "bFsoeFault",
+        "bTestPulseFault",
+        "bAiResetBlocked",
+        "nAiResetRejectCount",
+        "nLastAcceptedIntentId",
+        "bAutoOverspeedFault",
     )
     float_compare_fields = frozenset({
         "fSpeedScale",
@@ -3302,7 +3713,7 @@ def run_cl09_crosscheck() -> ScenarioResult:
             max_q_diff = max(max_q_diff, q_diff)
 
     checks = {
-        "all CL01-CL07 & CL10-CL14 passed on both backends": all_sub_passed,
+        "all CL01-CL07 & CL10-CL17 passed on both backends": all_sub_passed,
         "output mismatches == 0": mismatches == 0,
         "trajectory max |dq| < 1e-6 rad": max_q_diff < 1e-6,
         "uncommanded_restarts == 0": uncommanded == 0,
@@ -3345,6 +3756,8 @@ SCENARIO_RUNNERS: dict[str, Callable[[str], tuple[ScenarioResult, list[TickRecor
     "CL13_cartesian_safety_plane": run_cl13,
     "CL14_fsoe_comms_loss": run_cl14,
     "CL15_safety_event_log_integrity": run_cl15,
+    "CL16_test_pulse_liveness": run_cl16,
+    "CL17_ai_reset_intent_bind_and_auto_overspeed": run_cl17,
 }
 
 
@@ -3401,7 +3814,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(
         description="Closed-loop MuJoCo <-> PLC coupling scenarios and interpreter server"
     )
-    parser.add_argument("--all", action="store_true", help="Run all CL01-CL08 & CL10-CL15 scenarios")
+    parser.add_argument("--all", action="store_true", help="Run all CL01-CL08 & CL10-CL17 scenarios")
     parser.add_argument(
         "--scenario",
         choices=[*SCENARIO_RUNNERS.keys(), "CL09_dual_backend_crosscheck"],

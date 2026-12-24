@@ -373,6 +373,11 @@ def test_ads_bridge_live_write_list_per_symbol_error_triggers_failsafe() -> None
                 "GVL_IO.bZoneBreach": False,
                 "GVL_IO.bZoneWarning": False,
                 "GVL_IO.bDualChannelFault": False,
+                "GVL_IO.bTestPulseFault": False,
+                "GVL_IO.bAiResetBlocked": False,
+                "GVL_IO.nAiResetRejectCount": 0,
+                "GVL_IO.nLastAcceptedIntentId": 0,
+                "GVL_IO.bAutoOverspeedFault": False,
             }
 
     inputs = _sample_inputs()
@@ -476,6 +481,11 @@ def test_ads_bridge_read_outputs_missing_key_or_malformed_value_returns_failsafe
         "GVL_IO.bZoneBreach": False,
         "GVL_IO.bZoneWarning": False,
         "GVL_IO.bDualChannelFault": False,
+        "GVL_IO.bTestPulseFault": False,
+        "GVL_IO.bAiResetBlocked": False,
+        "GVL_IO.nAiResetRejectCount": 0,
+        "GVL_IO.nLastAcceptedIntentId": 0,
+        "GVL_IO.bAutoOverspeedFault": False,
     }
 
     class FakeReadConn:
@@ -490,15 +500,33 @@ def test_ads_bridge_read_outputs_missing_key_or_malformed_value_returns_failsafe
     bridge._last_ok_mono = 10.0
 
     # Missing key in returned symbol dict returns fail_safe_output() without raising
-    missing_out = dict(base_outputs)
-    missing_out.pop("GVL_IO.bMotionEnable")
-    bridge._conn = FakeReadConn(missing_out)
-    out_missing = bridge.read_outputs(now_mono=10.002)
-    assert out_missing.stale is True
-    assert out_missing.state == "HALTED_WAIT_HUMAN"
-    assert out_missing.mode == "HOLD"
-    assert out_missing.bMotionEnable is False
-    assert bridge._last_ok_mono == 10.0
+    for missing_key in (
+        "GVL_IO.bMotionEnable",
+        "GVL_IO.bTestPulseFault",
+        "GVL_IO.bAiResetBlocked",
+        "GVL_IO.nAiResetRejectCount",
+        "GVL_IO.nLastAcceptedIntentId",
+        "GVL_IO.bAutoOverspeedFault",
+    ):
+        missing_out = dict(base_outputs)
+        missing_out.pop(missing_key)
+        bridge._conn = FakeReadConn(missing_out)
+        out_missing = bridge.read_outputs(now_mono=10.002)
+        assert out_missing.stale is True, f"Expected fail-safe for missing {missing_key}"
+        assert out_missing.state == "HALTED_WAIT_HUMAN"
+        assert out_missing.mode == "HOLD"
+        assert out_missing.bMotionEnable is False
+        assert bridge._last_ok_mono == 10.0
+
+    # Mock ADS bridge can drive Stage 3 inputs such as fPropTcpSpeed -> bAutoOverspeedFault
+    mock_bridge = TwinCATADSBridge(mock=True, max_bridge_age_s=0.04)
+    mock_bridge.connect()
+    stage3_in = _sample_inputs()
+    stage3_in["GVL_IO.fPropTcpSpeed"] = 2.0
+    out_auto = mock_bridge.exchange(stage3_in, now_mono=0.0)
+    assert out_auto.bAutoOverspeedFault is True
+    assert out_auto.bLatched is True
+    assert out_auto.bMotionEnable is False
 
     # Malformed int value in returned symbol dict returns fail_safe_output()
     bad_int = dict(base_outputs)

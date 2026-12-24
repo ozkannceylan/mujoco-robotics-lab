@@ -2,75 +2,79 @@
  * NON-SAFETY-RATED BEHAVIORAL STAND-IN MODEL (NOT FOR SAFETY USE).
  * Mirrors SafetyGate sensor validation, watchdog, dual-channel check,
  * protective separation distance S, warning scale (0.35), and joint
- * velocity overspeed check. On a real UR5e cell, certified TwinSAFE FBs
- * (FB MON, FB COMPARE, FB LIMIT, FB SPEED) on EL6910 own these checks.
+ * velocity overspeed check. Uncertified demo FBs modeled after TwinSAFE
+ * concepts (FB MON, FB COMPARE, FB LIMIT, FB SPEED); no certification claim.
  *)
 FUNCTION_BLOCK FB_SpeedAndSensorMonitor
 VAR_INPUT
-    fNowMono          : LREAL;                  // s, monotonic clock
-    fPersonDistA      : LREAL;                  // m, channel A distance
-    fPersonDistB      : LREAL;                  // m, channel B distance
-    fPersonSpeed      : LREAL;                  // m/s, person speed
-    fSensorStampA     : LREAL;                  // s, channel A stamp
-    fSensorStampB     : LREAL;                  // s, channel B stamp
-    bPacketReceived   : BOOL;                   // perception packet rx
-    bHasSeq           : BOOL;                   // TRUE if seq provided
-    nSeq              : DINT;                   // perception sequence
-    nMissedHeartbeats : DINT;                   // drive-bus missed beats
-    afJointPos        : ARRAY[0..5] OF LREAL;   // rad, measured joints
-    afJointVel        : ARRAY[0..5] OF LREAL;   // rad/s, measured vel
-    bBiasFinite       : BOOL;                   // bias vector finite
-    bKinHazard        : BOOL;                   // Python kinematics fault
-    bKinWarning       : BOOL;                   // Python kinematics warn
-    fStopTimeSec      : LREAL;                  // s, UR5e stopping time
-    fUpstreamDelaySec : LREAL;                  // s, extra upstream delay
-    fEnvelopeOverrunM : LREAL;                  // m, envelope overrun allow
-    fRobotApproachSpeed : LREAL;                // m/s, TCP approach speed
+    fNowMono          : LREAL;                  (* s, monotonic clock *)
+    fPersonDistA      : LREAL;                  (* m, channel A distance *)
+    fPersonDistB      : LREAL;                  (* m, channel B distance *)
+    fPersonSpeed      : LREAL;                  (* m/s, person speed *)
+    fSensorStampA     : LREAL;                  (* s, channel A stamp *)
+    fSensorStampB     : LREAL;                  (* s, channel B stamp *)
+    bPacketReceived   : BOOL;                   (* perception packet rx *)
+    bHasSeq           : BOOL;                   (* TRUE if seq provided *)
+    nSeq              : DINT;                   (* perception sequence *)
+    nMissedHeartbeats : DINT;                   (* drive-bus missed beats *)
+    afJointPos        : ARRAY[0..5] OF LREAL;   (* rad, measured joints *)
+    afJointVel        : ARRAY[0..5] OF LREAL;   (* rad/s, measured vel *)
+    bBiasFinite       : BOOL;                   (* bias vector finite *)
+    bKinHazard        : BOOL;                   (* Python kinematics fault *)
+    bKinWarning       : BOOL;                   (* Python kinematics warn *)
+    fStopTimeSec      : LREAL;                  (* s, UR5e stopping time *)
+    fUpstreamDelaySec : LREAL;                  (* s, extra upstream delay *)
+    fEnvelopeOverrunM : LREAL;                  (* m, envelope overrun allow *)
+    fRobotApproachSpeed : LREAL;                (* m/s, TCP approach speed *)
+    bTestPulseEnabled : BOOL;                   (* TRUE = test-pulse check on *)
+    bTestPulseCmd     : BOOL;                   (* challenge state to sensor *)
+    bTestPulseEcho    : BOOL;                   (* echo state from sensor *)
 END_VAR
 VAR_OUTPUT
-    bInputsHealthy    : BOOL;                   // all input/watchdog OK
-    bZoneBreach       : BOOL;                   // person_dist <= S
-    bZoneWarning      : BOOL;                   // S < dist <= S + 0.50
-    bOverspeed        : BOOL;                   // |qd| > 1.10 * limit
-    bDualChannelFault : BOOL;                   // channel A/B mismatch
-    bInvalidDt        : BOOL;                   // non-finite/non-mono t
-    bLoopOverrun      : BOOL;                   // dt > 0.01 s
-    bValsFinite       : BOOL;                   // no NaN/Inf in sensors
-    bOutOfRange       : BOOL;                   // sensor out of range
-    bBackwards        : BOOL;                   // stamp or seq went back
-    bStale            : BOOL;                   // sensor_age > 0.04 s
-    bMissedHeartbeat  : BOOL;                   // missed_heartbeats >= 2
-    fProtectiveDistS  : LREAL;                  // m, computed S
-    fPersonDistEff    : LREAL;                  // m, conservative dist
-    fSensorAge        : LREAL;                  // s, age since rx
-    fSafeSpeedScale   : LREAL;                  // 0.0, 0.35, or 1.0
-    fDynamicStopDistM : LREAL;                  // m, dynamic SSM Sp
-    fDynamicWarnDistM : LREAL;                  // m, dynamic Sp + 0.50
-    bDynParamInvalid  : BOOL;                   // non-finite dyn SSM param
+    bInputsHealthy    : BOOL;                   (* all input/watchdog OK *)
+    bZoneBreach       : BOOL;                   (* person_dist <= S *)
+    bZoneWarning      : BOOL;                   (* S < dist <= S + 0.50 *)
+    bOverspeed        : BOOL;                   (* |qd| > 1.10 * limit *)
+    bDualChannelFault : BOOL;                   (* channel A/B mismatch *)
+    bTestPulseFault   : BOOL;                   (* test-pulse echo mismatch *)
+    bInvalidDt        : BOOL;                   (* non-finite/non-mono t *)
+    bLoopOverrun      : BOOL;                   (* dt > 0.01 s *)
+    bValsFinite       : BOOL;                   (* no NaN/Inf in sensors *)
+    bOutOfRange       : BOOL;                   (* sensor out of range *)
+    bBackwards        : BOOL;                   (* stamp or seq went back *)
+    bStale            : BOOL;                   (* sensor_age > 0.04 s *)
+    bMissedHeartbeat  : BOOL;                   (* missed_heartbeats >= 2 *)
+    fProtectiveDistS  : LREAL;                  (* m, computed S *)
+    fPersonDistEff    : LREAL;                  (* m, conservative dist *)
+    fSensorAge        : LREAL;                  (* s, age since rx *)
+    fSafeSpeedScale   : LREAL;                  (* 0.0, 0.35, or 1.0 *)
+    fDynamicStopDistM : LREAL;                  (* m, dynamic SSM Sp *)
+    fDynamicWarnDistM : LREAL;                  (* m, dynamic Sp + 0.50 *)
+    bDynParamInvalid  : BOOL;                   (* non-finite dyn SSM param *)
 END_VAR
 VAR CONSTANT
-    cDtNominal        : LREAL := 0.002;         // s, 500 Hz nominal step
-    cMaxLoopDt        : LREAL := 0.01;          // s, loop deadline
-    cMaxSensorAge     : LREAL := 0.04;          // s, watchdog limit
-    cMaxMissedHb      : DINT  := 2;             // count, drive-bus limit
-    cVPersonMin       : LREAL := 1.6;           // m/s, ISO 13855 floor
-    cTDetect          : LREAL := 0.05;          // s, worst detection age
-    cTStop            : LREAL := 0.25;          // s, assumed stop time
-    cCIntrusion       : LREAL := 0.10;          // m, reach allowance
-    cZRobot           : LREAL := 0.15;          // m, uncertainty allow
-    cWarnBand         : LREAL := 0.50;          // m, slowdown band
-    cWarnVelScale     : LREAL := 0.35;          // scale inside warn band
-    cPersonDistMax    : LREAL := 50.0;          // m, plausible max
-    cPersonSpeedMax   : LREAL := 10.0;          // m/s, plausible max
-    cJointPosMax      : LREAL := 10.0;          // rad, plausible max
-    cJointVelMax      : LREAL := 50.0;          // rad/s, plausible max
-    cOverspeedFactor  : LREAL := 1.10;          // overspeed multiplier
-    cMaxDistDiscrep   : LREAL := 0.15;          // m, dual-channel tol
-    cMaxStampDiscrep  : LREAL := 0.02;          // s, dual-channel tol
-    cFiniteBound      : LREAL := 1.0E30;        // finiteness ceiling
-    cNoRxAge          : LREAL := 1.0E9;         // s, age before first rx
-    cKHigh            : LREAL := 2.0;           // m/s, orthogonal S<=0.5m
-    cSThresh          : LREAL := 0.500;         // m, ISO 13855 K threshold
+    cDtNominal        : LREAL := 0.002;         (* s, 500 Hz nominal step *)
+    cMaxLoopDt        : LREAL := 0.01;          (* s, loop deadline *)
+    cMaxSensorAge     : LREAL := 0.04;          (* s, watchdog limit *)
+    cMaxMissedHb      : DINT  := 2;             (* count, drive-bus limit *)
+    cVPersonMin       : LREAL := 1.6;           (* m/s, ISO 13855 floor *)
+    cTDetect          : LREAL := 0.05;          (* s, worst detection age *)
+    cTStop            : LREAL := 0.25;          (* s, assumed stop time *)
+    cCIntrusion       : LREAL := 0.10;          (* m, reach allowance *)
+    cZRobot           : LREAL := 0.15;          (* m, uncertainty allow *)
+    cWarnBand         : LREAL := 0.50;          (* m, slowdown band *)
+    cWarnVelScale     : LREAL := 0.35;          (* scale inside warn band *)
+    cPersonDistMax    : LREAL := 50.0;          (* m, plausible max *)
+    cPersonSpeedMax   : LREAL := 10.0;          (* m/s, plausible max *)
+    cJointPosMax      : LREAL := 10.0;          (* rad, plausible max *)
+    cJointVelMax      : LREAL := 50.0;          (* rad/s, plausible max *)
+    cOverspeedFactor  : LREAL := 1.10;          (* overspeed multiplier *)
+    cMaxDistDiscrep   : LREAL := 0.15;          (* m, dual-channel tol *)
+    cMaxStampDiscrep  : LREAL := 0.02;          (* s, dual-channel tol *)
+    cFiniteBound      : LREAL := 1.0E30;        (* finiteness ceiling *)
+    cNoRxAge          : LREAL := 1.0E9;         (* s, age before first rx *)
+    cKHigh            : LREAL := 2.0;           (* m/s, orthogonal S<=0.5m *)
+    cSThresh          : LREAL := 0.500;         (* m, ISO 13855 K threshold *)
 END_VAR
 VAR
     bHasPrevNow       : BOOL  := FALSE;
@@ -121,7 +125,7 @@ VAR
     fKHighEff         : LREAL := 2.0;
 END_VAR
 
-// 1. Monotonic clock and loop deadline validation
+(* 1. Monotonic clock and loop deadline validation *)
 fDt := cDtNominal;
 bNowFinite := (fNowMono >= -cFiniteBound) AND (fNowMono <= cFiniteBound);
 bDtValid := bNowFinite;
@@ -141,7 +145,7 @@ IF bDtValid THEN
     bHasPrevNow := TRUE;
 END_IF;
 
-// 2. Sensor finiteness and plausibility range checks (no float equality)
+(* 2. Sensor finiteness and plausibility range checks (no float equality) *)
 bJointsFinite := TRUE;
 bJointsRangeOk := TRUE;
 FOR nIdx := 0 TO 5 DO
@@ -187,16 +191,20 @@ bPersonValid := bPersonFinite AND bPersonRangeOk;
 bOutOfRange := (bJointsFinite AND (NOT bJointsRangeOk)) OR
                (bPersonFinite AND (NOT bPersonRangeOk));
 
-// 3. Dual-channel discrepancy check (single-channel logs feed A = B)
+(* 3. Dual-channel discrepancy and test-pulse liveness checks.
+   Note: bTestPulseFault is a single-scan static equality check; the host or
+   safety controller must periodically toggle bTestPulseCmd to detect an echo
+   stuck at a constant matching level. *)
 bDistDiscrep := bDistAFinite AND bDistBFinite AND
                 (ABS(fPersonDistA - fPersonDistB) > cMaxDistDiscrep);
 bStampDiscrep := bStampAFinite AND bStampBFinite AND
                  (ABS(fSensorStampA - fSensorStampB) > cMaxStampDiscrep);
 bDualChannelFault := bDistDiscrep OR bStampDiscrep;
+bTestPulseFault := bTestPulseEnabled AND (bTestPulseEcho <> bTestPulseCmd);
 
 fDistRaw := MIN(fPersonDistA, fPersonDistB);
 
-// 4. Backwards, frozen (repeated) packet, and staleness watchdog
+(* 4. Backwards, frozen (repeated) packet, and staleness watchdog *)
 bStampBack := bHasPrevStamp AND (fSensorStampA < fPrevSensorStamp);
 bStampRep := bHasPrevStamp AND
              (fSensorStampA <= fPrevSensorStamp) AND
@@ -209,7 +217,8 @@ bBackwards := bPacketReceived AND bPersonFinite AND
 bRepeated := bStampRep OR bSeqRep;
 
 IF bDtValid AND bPacketReceived AND bPersonValid AND
-   (NOT bBackwards) AND (NOT bRepeated) AND (NOT bDualChannelFault) THEN
+   (NOT bBackwards) AND (NOT bRepeated) AND
+   (NOT bDualChannelFault) AND (NOT bTestPulseFault) THEN
     fLastSensorRxMono := fNowMono;
     bHasLastRx := TRUE;
     fPrevSensorStamp := fSensorStampA;
@@ -237,9 +246,9 @@ bMissedHeartbeat := nMissedHeartbeats >= cMaxMissedHb;
 bInputsHealthy := bDtValid AND (NOT bLoopOverrun) AND bValsFinite AND
                   bJointsValid AND bPersonValid AND (NOT bBackwards) AND
                   (NOT bStale) AND (NOT bMissedHeartbeat) AND
-                  (NOT bDualChannelFault);
+                  (NOT bDualChannelFault) AND (NOT bTestPulseFault);
 
-// 5. Conservative separation and ISO 13855 protective distance S
+(* 5. Conservative separation and ISO 13855 protective distance S *)
 IF bHasLastPerson THEN
     fEffDist := fLastPersonDist;
     fEffSpeed := fLastPersonSpeed;
@@ -266,11 +275,11 @@ END_IF;
 fProtectiveDistS := fVPersonEff * (cTDetect + cTStop) +
                     cCIntrusion + cZRobot;
 
-// Dynamic SSM formula (illustrative until physical stopping tests):
-//   Sp = K * (t_detect + t_stop + t_upstream)
-//        + max(v_robot, 0) * t_stop + C + Z + overrun
-// where K = fPersonSpeed floored at 1.6 m/s; if Sp <= 0.500 m, recompute
-// with K = max(K, 2.0) (ISO 13855:2024 orthogonal approach rule).
+(* Dynamic SSM formula (illustrative until physical stopping tests):
+   Sp = K * (t_detect + t_stop + t_upstream)
+        + max(v_robot, 0) * t_stop + C + Z + overrun
+   where K = fPersonSpeed floored at 1.6 m/s; if Sp <= 0.500 m, recompute
+   with K = max(K, 2.0) (ISO 13855:2024 orthogonal approach rule). *)
 bDynParamInvalid := NOT (
     (fStopTimeSec >= -cFiniteBound) AND
     (fStopTimeSec <= cFiniteBound) AND
@@ -311,7 +320,7 @@ bZoneBreach := NOT (fEffDist > fDynamicStopDistM);
 bZoneWarning := (NOT bZoneBreach) AND
                 (fEffDist <= fDynamicWarnDistM);
 
-// 6. Joint velocity overspeed check
+(* 6. Joint velocity overspeed check *)
 bOverspeed := FALSE;
 IF bJointsValid THEN
     FOR nIdx := 0 TO 5 DO
@@ -322,7 +331,7 @@ IF bJointsValid THEN
     END_FOR;
 END_IF;
 
-// 7. Warning speed scale derived strictly inside this block
+(* 7. Warning speed scale derived strictly inside this block *)
 IF (NOT bInputsHealthy) OR bDynParamInvalid OR
    bZoneBreach OR bOverspeed OR bKinHazard THEN
     fSafeSpeedScale := 0.0;

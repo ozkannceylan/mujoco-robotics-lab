@@ -481,15 +481,20 @@ bool extract_double(const JsonValue& v, double& out) {
         return true;
     }
     if (v.kind == JsonValue::Kind::String) {
-        if (v.str_val == "nan" || v.str_val == "NaN") {
+        std::string low;
+        low.reserve(v.str_val.size());
+        for (unsigned char c : v.str_val) {
+            low.push_back(static_cast<char>(std::tolower(c)));
+        }
+        if (low == "nan") {
             out = std::numeric_limits<double>::quiet_NaN();
             return true;
         }
-        if (v.str_val == "inf" || v.str_val == "Inf" || v.str_val == "Infinity") {
+        if (low == "inf" || low == "infinity") {
             out = std::numeric_limits<double>::infinity();
             return true;
         }
-        if (v.str_val == "-inf" || v.str_val == "-Inf" || v.str_val == "-Infinity") {
+        if (low == "-inf" || low == "-infinity") {
             out = -std::numeric_limits<double>::infinity();
             return true;
         }
@@ -635,6 +640,15 @@ struct PlcRequest {
     double fFsoeWatchdogAge = 0.0;
     double fFsoeWatchdogMax = 0.1;
 
+    // Stage 5 optional inputs (safe legacy defaults when omitted)
+    bool bTestPulseEnabled = false;
+    bool bTestPulseCmd = false;
+    bool bTestPulseEcho = false;
+    bool bAiResetRequest = false;
+    bool bRequireIntentBind = false;
+    int32_t nPendingIntentId = 0;
+    int32_t nAckIntentId = 0;
+
     uint32_t crc32 = 0;
 };
 
@@ -700,7 +714,9 @@ bool is_known_request_key(const std::string& k) {
         "fTcpVx", "fTcpVy", "fTcpVz",
         "fPlaneNormalX", "fPlaneNormalY", "fPlaneNormalZ",
         "fPlaneOffset", "fPlaneMarginM",
-        "bFsoeConnOk", "nFsoeComErr", "fFsoeWatchdogAge", "fFsoeWatchdogMax"
+        "bFsoeConnOk", "nFsoeComErr", "fFsoeWatchdogAge", "fFsoeWatchdogMax",
+        "bTestPulseEnabled", "bTestPulseCmd", "bTestPulseEcho",
+        "bAiResetRequest", "bRequireIntentBind", "nPendingIntentId", "nAckIntentId"
     };
     for (const char* name : kAllowed) {
         if (k == name) {
@@ -783,6 +799,13 @@ bool parse_plc_request(const std::map<std::string, JsonValue>& obj, PlcRequest& 
     if (!get_opt_dint(obj, "nFsoeComErr", req.nFsoeComErr, err)) return false;
     if (!get_opt_double(obj, "fFsoeWatchdogAge", req.fFsoeWatchdogAge, err)) return false;
     if (!get_opt_double(obj, "fFsoeWatchdogMax", req.fFsoeWatchdogMax, err)) return false;
+    if (!get_opt_bool(obj, "bTestPulseEnabled", req.bTestPulseEnabled, err)) return false;
+    if (!get_opt_bool(obj, "bTestPulseCmd", req.bTestPulseCmd, err)) return false;
+    if (!get_opt_bool(obj, "bTestPulseEcho", req.bTestPulseEcho, err)) return false;
+    if (!get_opt_bool(obj, "bAiResetRequest", req.bAiResetRequest, err)) return false;
+    if (!get_opt_bool(obj, "bRequireIntentBind", req.bRequireIntentBind, err)) return false;
+    if (!get_opt_dint(obj, "nPendingIntentId", req.nPendingIntentId, err)) return false;
+    if (!get_opt_dint(obj, "nAckIntentId", req.nAckIntentId, err)) return false;
     return true;
 }
 
@@ -791,12 +814,15 @@ std::string build_response_json(
     const std::string& error_reason,
     int64_t seq,
     int scan_hz,
+    bool bAiResetBlocked,
+    bool bAutoOverspeedFault,
     bool bDualChannelFault,
     bool bFsoeFault,
     bool bLatched,
     bool bMotionEnable,
     bool bSafetyPlaneFault,
     bool bStandstillDriftFault,
+    bool bTestPulseFault,
     bool bZoneBreach,
     bool bZoneWarning,
     int32_t eState,
@@ -806,18 +832,23 @@ std::string build_response_json(
     double fPlaneSignedDistM,
     double fProtectiveDistS,
     double fSpeedScale,
+    int32_t nAiResetRejectCount,
     uint32_t nFaultCode,
+    int32_t nLastAcceptedIntentId,
     int32_t nMode,
     int32_t nRejectReason
 ) {
     // Keys sorted alphabetically to match Python canonical JSON format.
     std::ostringstream oss;
-    oss << "{\"bDualChannelFault\":" << (bDualChannelFault ? "true" : "false")
+    oss << "{\"bAiResetBlocked\":" << (bAiResetBlocked ? "true" : "false")
+        << ",\"bAutoOverspeedFault\":" << (bAutoOverspeedFault ? "true" : "false")
+        << ",\"bDualChannelFault\":" << (bDualChannelFault ? "true" : "false")
         << ",\"bFsoeFault\":" << (bFsoeFault ? "true" : "false")
         << ",\"bLatched\":" << (bLatched ? "true" : "false")
         << ",\"bMotionEnable\":" << (bMotionEnable ? "true" : "false")
         << ",\"bSafetyPlaneFault\":" << (bSafetyPlaneFault ? "true" : "false")
         << ",\"bStandstillDriftFault\":" << (bStandstillDriftFault ? "true" : "false")
+        << ",\"bTestPulseFault\":" << (bTestPulseFault ? "true" : "false")
         << ",\"bZoneBreach\":" << (bZoneBreach ? "true" : "false")
         << ",\"bZoneWarning\":" << (bZoneWarning ? "true" : "false")
         << ",\"eState\":" << eState;
@@ -830,7 +861,9 @@ std::string build_response_json(
         << ",\"fPlaneSignedDistM\":" << format_double(fPlaneSignedDistM)
         << ",\"fProtectiveDistS\":" << format_double(fProtectiveDistS)
         << ",\"fSpeedScale\":" << format_double(fSpeedScale)
+        << ",\"nAiResetRejectCount\":" << nAiResetRejectCount
         << ",\"nFaultCode\":" << nFaultCode
+        << ",\"nLastAcceptedIntentId\":" << nLastAcceptedIntentId
         << ",\"nMode\":" << nMode
         << ",\"nRejectReason\":" << nRejectReason
         << ",\"ok\":" << (ok ? "true" : "false")
@@ -853,12 +886,15 @@ std::string build_failsafe_error_response(int64_t seq, int scan_hz, const std::s
         reason,
         seq,
         scan_hz,
+        false,  // bAiResetBlocked
+        false,  // bAutoOverspeedFault
         false,  // bDualChannelFault
         false,  // bFsoeFault
         true,   // bLatched
         false,  // bMotionEnable
         false,  // bSafetyPlaneFault
         false,  // bStandstillDriftFault
+        false,  // bTestPulseFault
         false,  // bZoneBreach
         false,  // bZoneWarning
         3,      // eState: HALTED_WAIT_HUMAN
@@ -868,7 +904,9 @@ std::string build_failsafe_error_response(int64_t seq, int scan_hz, const std::s
         10.0,   // fPlaneSignedDistM
         0.73,   // fProtectiveDistS
         0.0,    // fSpeedScale
+        0,      // nAiResetRejectCount
         0,      // nFaultCode
+        0,      // nLastAcceptedIntentId
         0,      // nMode: HOLD
         0       // nRejectReason
     );
@@ -1225,6 +1263,13 @@ int main(int argc, char** argv) {
         strucpp::NFSOECOMERR.write(req.nFsoeComErr);
         strucpp::FFSOEWATCHDOGAGE.write(req.fFsoeWatchdogAge);
         strucpp::FFSOEWATCHDOGMAX.write(req.fFsoeWatchdogMax);
+        strucpp::BTESTPULSEENABLED.write(req.bTestPulseEnabled);
+        strucpp::BTESTPULSECMD.write(req.bTestPulseCmd);
+        strucpp::BTESTPULSEECHO.write(req.bTestPulseEcho);
+        strucpp::BAIRESETREQUEST.write(req.bAiResetRequest);
+        strucpp::BREQUIREINTENTBIND.write(req.bRequireIntentBind);
+        strucpp::NPENDINGINTENTID.write(req.nPendingIntentId);
+        strucpp::NACKINTENTID.write(req.nAckIntentId);
 
         // Exactly one MAIN scan per accepted request.
         plc_main.run();
@@ -1234,12 +1279,15 @@ int main(int argc, char** argv) {
             "",
             req.seq,
             scan_hz,
+            static_cast<bool>(strucpp::BAIRESETBLOCKED.read()),
+            static_cast<bool>(strucpp::BAUTOOVERSPEEDFAULT.read()),
             static_cast<bool>(strucpp::BDUALCHANNELFAULT.read()),
             static_cast<bool>(strucpp::BFSOEFAULT.read()),
             static_cast<bool>(strucpp::BLATCHED.read()),
             static_cast<bool>(strucpp::BMOTIONENABLE.read()),
             static_cast<bool>(strucpp::BSAFETYPLANEFAULT.read()),
             static_cast<bool>(strucpp::BSTANDSTILLDRIFTFAULT.read()),
+            static_cast<bool>(strucpp::BTESTPULSEFAULT.read()),
             static_cast<bool>(strucpp::BZONEBREACH.read()),
             static_cast<bool>(strucpp::BZONEWARNING.read()),
             static_cast<int32_t>(strucpp::ESTATE.read()),
@@ -1249,7 +1297,9 @@ int main(int argc, char** argv) {
             static_cast<double>(strucpp::FPLANESIGNEDDISTM.read()),
             static_cast<double>(strucpp::FPROTECTIVEDISTS.read()),
             static_cast<double>(strucpp::FSPEEDSCALE.read()),
+            static_cast<int32_t>(strucpp::NAIRESETREJECTCOUNT.read()),
             static_cast<uint32_t>(strucpp::NFAULTCODE.read()),
+            static_cast<int32_t>(strucpp::NLASTACCEPTEDINTENTID.read()),
             static_cast<int32_t>(strucpp::NMODE.read()),
             static_cast<int32_t>(strucpp::NREJECTREASON.read())
         );

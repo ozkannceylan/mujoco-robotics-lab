@@ -9,6 +9,7 @@ PROGRAM MAIN
 VAR CONSTANT
     cFiniteBoundMain      : LREAL := 1.0E30;
     cManualTcpCap         : LREAL := 0.25;
+    cAutoTcpMax           : LREAL := 1.50;
     cManualOverspeedTol   : LREAL := 0.01;
     cManualOverspeedTicks : DINT  := 25;
     cPlaneNormSqTol       : LREAL := 1.0E-3;
@@ -17,7 +18,7 @@ END_VAR
 VAR
     fbMonitor    : FB_SpeedAndSensorMonitor;
     fbEstop      : FB_ESTOP1;
-    // Cold-start TRUE: a start button held high at startup never starts motion.
+    (* Cold-start TRUE: a start button held high at startup never starts motion. *)
     bPrevStart   : BOOL := TRUE;
     bWasLatched  : BOOL := FALSE;
     bHumanAuth   : BOOL := FALSE;
@@ -58,7 +59,7 @@ VAR
     fJointDrift  : LREAL := 0.0;
 END_VAR
 
-// 1. Evaluate sensor validity, watchdogs, dual-channel, S, and overspeed
+(* 1. Evaluate sensor validity, watchdogs, dual-channel, test-pulse, S, and overspeed *)
 fbMonitor(
     fNowMono            := fNowMono,
     fPersonDistA        := fPersonDistA,
@@ -78,13 +79,16 @@ fbMonitor(
     fStopTimeSec        := fStopTimeSec,
     fUpstreamDelaySec   := fUpstreamDelaySec,
     fEnvelopeOverrunM   := fEnvelopeOverrunM,
-    fRobotApproachSpeed := fRobotApproachSpeed
+    fRobotApproachSpeed := fRobotApproachSpeed,
+    bTestPulseEnabled   := bTestPulseEnabled,
+    bTestPulseCmd       := bTestPulseCmd,
+    bTestPulseEcho      := bTestPulseEcho
 );
 
-// 1b. Evaluate Stage 3 safety-function extensions
+(* 1b. Evaluate Stage 3 + Stage 5 safety-function extensions *)
 bInvalidNewParam := fbMonitor.bDynParamInvalid;
 
-// Mode selector (exactly 1 of 3 active) & 3-position enabling device
+(* Mode selector (exactly 1 of 3 active) & 3-position enabling device *)
 nModeCount := 0;
 nSelectedMode := 0;
 IF bModeAuto THEN
@@ -150,7 +154,14 @@ ELSE
 END_IF;
 bManualOverspeedFault := nManualOverspeedCnt > cManualOverspeedTicks;
 
-// Separate stop channels: dual-channel E-stop A/B & standstill drift
+(* Auto/remote mode TCP overspeed guard (strictly above nominal, below 2.0 m/s) *)
+bAutoOverspeedFault := (NOT bModeManual) AND (NOT bModeInvalid) AND
+                       ((bPropTcpFinite AND (fPropTcpEff > cAutoTcpMax)) OR
+                        (bTcpFinite AND (fTcpSpeedEff > cAutoTcpMax)) OR
+                        ((NOT fbMonitor.bDynParamInvalid) AND
+                         (fRobotApproachSpeed > cAutoTcpMax)));
+
+(* Separate stop channels: dual-channel E-stop A/B & standstill drift *)
 bEstopChannelFault := (NOT bEstopChA) OR (NOT bEstopChB);
 
 IF (fStandstillDriftMaxRad >= -cFiniteBoundMain) AND
@@ -187,7 +198,7 @@ ELSIF bHasHoldPose AND fbMonitor.bValsFinite THEN
     END_IF;
 END_IF;
 
-// Cartesian safety plane with stopping-distance look-ahead (safe side d > 0)
+(* Cartesian safety plane with stopping-distance look-ahead (safe side d > 0) *)
 bPlaneFinite := (fTcpX >= -cFiniteBoundMain) AND
                 (fTcpX <= cFiniteBoundMain) AND
                 (fTcpY >= -cFiniteBoundMain) AND
@@ -246,7 +257,7 @@ ELSE
     fPlaneSignedDistM := 10.0;
 END_IF;
 
-// FSoE-style link supervision
+(* FSoE-style link supervision *)
 bFsoeParamOk := (fFsoeWatchdogAge >= -cFiniteBoundMain) AND
                 (fFsoeWatchdogAge <= cFiniteBoundMain) AND
                 (fFsoeWatchdogMax >= -cFiniteBoundMain) AND
@@ -262,7 +273,7 @@ ELSE
                   (fFsoeWatchdogAge > fFsoeWatchdogMax);
 END_IF;
 
-// 2. Live world health (never reads latch state); bypass flag is a fault
+(* 2. Live world health (never reads latch state); bypass flag is a fault *)
 bBypassBlocked := bBypassRequest;
 bResetOk := fbMonitor.bInputsHealthy AND
             bPropCmdFinite AND
@@ -278,16 +289,21 @@ bResetOk := fbMonitor.bInputsHealthy AND
             (NOT bSafetyPlaneFault) AND
             (NOT bFsoeFault) AND
             (NOT bInvalidNewParam) AND
-            (NOT bManualOverspeedFault);
+            (NOT bManualOverspeedFault) AND
+            (NOT bAutoOverspeedFault);
 
-// 3. Latching chain, stuck-button edge guard, and monotonic reset seq
+(* 3. Latching chain, stuck-button edge guard, AI reset isolation, intent bind *)
 fbEstop(
     bResetOk            := bResetOk,
     bAck                := bAck,
     bOperatorIsHuman    := bOperatorIsHuman,
     bOperatorTokenValid := bOperatorTokenValid,
     nResetSeq           := nResetSeq,
-    bBornLatched        := bBornLatched
+    bBornLatched        := bBornLatched,
+    bAiResetRequest     := bAiResetRequest,
+    bRequireIntentBind  := bRequireIntentBind,
+    nPendingIntentId    := nPendingIntentId,
+    nAckIntentId        := nAckIntentId
 );
 
 bStartEdge := bStart AND (NOT bPrevStart);
@@ -296,7 +312,7 @@ bHumanAuth := bOperatorIsHuman AND bOperatorTokenValid;
 nStartReject := 0;
 bWasLatched := fbEstop.bLatched;
 
-// 4. State machine: 0=READY, 1=RUNNING, 2=WARNING_SLOWDOWN, 3=HALTED
+(* 4. State machine: 0=READY, 1=RUNNING, 2=WARNING_SLOWDOWN, 3=HALTED *)
 IF bWasLatched THEN
     eState := cStateHaltedHuman;
     bResumeAfterNormalStop := FALSE;
@@ -325,10 +341,11 @@ ELSIF bResumeAfterNormalStop THEN
 END_IF;
 
 CASE eState OF
-    0: // READY (holding; waits for clean authenticated start rising edge)
+    0: (* READY (holding; waits for clean authenticated start rising edge) *)
         bFaultHold := FALSE;
         IF (NOT bWasLatched) AND (NOT fbEstop.bResetGranted) AND
-           (NOT bNormalStop) AND (NOT bModeChangeStop) THEN
+           (NOT bNormalStop) AND (NOT bModeChangeStop) AND
+           (NOT bAiResetRequest) THEN
             IF bStartEdge THEN
                 IF NOT bOperatorIsHuman THEN
                     nStartReject := cRejNonHuman;
@@ -339,21 +356,21 @@ CASE eState OF
                 END_IF;
             END_IF;
         END_IF;
-    1, 2: // RUNNING or WARNING_SLOWDOWN
+    1, 2: (* RUNNING or WARNING_SLOWDOWN *)
         bFaultHold := FALSE;
         IF fbMonitor.bZoneWarning OR bKinWarning THEN
             eState := cStateWarnSlow;
         ELSE
             eState := cStateRunning;
         END_IF;
-    3: // HALTED_WAIT_HUMAN
+    3: (* HALTED_WAIT_HUMAN *)
         bFaultHold := TRUE;
 ELSE
     bFaultHold := TRUE;
     eState := cStateHaltedHuman;
 END_CASE;
 
-// Update warning/running transition when READY -> RUNNING just occurred
+(* Update warning/running transition when READY -> RUNNING just occurred *)
 IF (eState = cStateRunning) OR (eState = cStateWarnSlow) THEN
     IF fbMonitor.bZoneWarning OR bKinWarning THEN
         eState := cStateWarnSlow;
@@ -362,7 +379,7 @@ IF (eState = cStateRunning) OR (eState = cStateWarnSlow) THEN
     END_IF;
 END_IF;
 
-// 5. Publish outputs and single-expression AND enable with ELSE hold
+(* 5. Publish outputs and single-expression AND enable with ELSE hold *)
 bLatched := fbEstop.bLatched;
 bRunPermissive := fbEstop.bRunPermissive;
 bAckEdge := fbEstop.bAckEdge;
@@ -374,7 +391,11 @@ fSensorAge := fbMonitor.fSensorAge;
 bZoneBreach := fbMonitor.bZoneBreach;
 bZoneWarning := fbMonitor.bZoneWarning;
 bDualChannelFault := fbMonitor.bDualChannelFault;
+bTestPulseFault := fbMonitor.bTestPulseFault;
 nLastAcceptedSeq := fbEstop.nLastAcceptedSeq;
+bAiResetBlocked := fbEstop.bAiResetBlocked;
+nAiResetRejectCount := fbEstop.nAiResetRejectCount;
+nLastAcceptedIntentId := fbEstop.nLastAcceptedIntentId;
 
 IF fbEstop.nRejectReason <> 0 THEN
     nRejectReason := fbEstop.nRejectReason;
@@ -405,6 +426,8 @@ IF bSafetyPlaneFault THEN nFaultCode := nFaultCode + 262144; END_IF;
 IF bFsoeFault THEN nFaultCode := nFaultCode + 524288; END_IF;
 IF bInvalidNewParam THEN nFaultCode := nFaultCode + 1048576; END_IF;
 IF bManualOverspeedFault THEN nFaultCode := nFaultCode + 2097152; END_IF;
+IF fbMonitor.bTestPulseFault THEN nFaultCode := nFaultCode + 4194304; END_IF;
+IF bAutoOverspeedFault THEN nFaultCode := nFaultCode + 8388608; END_IF;
 
 bPermitFull := bRunPermissive AND (eState = cStateRunning);
 bPermitSlow := bRunPermissive AND (eState = cStateWarnSlow);

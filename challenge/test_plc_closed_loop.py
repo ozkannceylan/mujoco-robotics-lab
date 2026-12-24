@@ -22,6 +22,7 @@ if str(PROJECT_ROOT) not in sys.path:
 from challenge.plc.closed_loop_sim import (  # noqa: E402
     BUILD_SCRIPT,
     NATIVE_BINARY,
+    ClosedLoopSession,
     PLCProcessClient,
     SCENARIO_RUNNERS,
     encode_float_json,
@@ -297,7 +298,7 @@ def test_nonfinite_floats_passed_through_to_st(backend: str, tmp_path: Path) -> 
 
 
 # ---------------------------------------------------------------------------
-# 2. Closed-Loop Scenarios CL01-CL08 & CL10-CL15 (Native & Interpreter)
+# 2. Closed-Loop Scenarios CL01-CL08 & CL10-CL17 (Native & Interpreter)
 # ---------------------------------------------------------------------------
 
 @pytest.mark.parametrize("scenario_name", list(SCENARIO_RUNNERS.keys()))
@@ -668,3 +669,70 @@ def test_stage2_files_typography_and_hygiene() -> None:
         if path.suffix in {".md", ".sh", ".cpp", ".py"}:
             for prefix in local_prefixes:
                 assert prefix not in text, f"Machine-local path {prefix!r} in {path}"
+
+
+@pytest.mark.parametrize("backend", ["interpreter", "native"])
+def test_nonfinite_float_string_casing_parity(backend: str, tmp_path: Path) -> None:
+    if backend == "native" and not _NATIVE_OK:
+        pytest.skip(_NATIVE_SKIP_REASON)
+
+    proc, sock = _start_server(backend, tmp_path, born_latched=0)
+    try:
+        for seq_i, (fld, tok) in enumerate(
+            [
+                ("fPersonDistA", "NAN"),
+                ("fPersonDistB", "INF"),
+                ("fStopTimeSec", "-infinity"),
+            ],
+            start=1,
+        ):
+            p = _sample_stage3_payload(seq_i, born_latched=False)
+            p["fNowMono"] = seq_i * 0.002
+            p["fSensorStampA"] = seq_i * 0.002
+            p["fSensorStampB"] = seq_i * 0.002
+            p["nSeq"] = seq_i
+            p[fld] = tok
+            sock.sendall(frame_payload_with_crc(p))
+            r = _recv_line(sock)
+            assert r["ok"] is True
+            assert r["bLatched"] is True
+            assert r["bMotionEnable"] is False
+            assert (int(r["nFaultCode"]) & (4 if fld.startswith("fPerson") else 1048576)) != 0
+
+        sock.sendall(b'{"cmd":"shutdown"}\n')
+        sock.close()
+        assert proc.wait(timeout=2.0) == 0
+    finally:
+        if sock.fileno() >= 0:
+            sock.close()
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait(timeout=1.0)
+
+
+def test_host_uncommanded_restart_audit_checks_intent_and_ai_reset() -> None:
+    """Verify ClosedLoopSession.uncommanded_restarts rejects bad intent or ai_reset_request."""
+    with ClosedLoopSession("interpreter", born_latched=True) as s:
+        s.reset_seq += 1
+        s.step(
+            "bad_intent_ack",
+            ack=True,
+            reset_seq=s.reset_seq,
+            require_intent_bind=True,
+            pending_intent_id=10,
+            ack_intent_id=9,
+        )
+        assert s.saw_valid_ack is False
+        s.step("rel", ack=False)
+        s.reset_seq += 1
+        s.step(
+            "ai_reset_ack",
+            ack=True,
+            ai_reset_request=True,
+            reset_seq=s.reset_seq,
+            require_intent_bind=True,
+            pending_intent_id=10,
+            ack_intent_id=10,
+        )
+        assert s.saw_valid_ack is False
+        assert s.last_accepted_intent_id == 0
