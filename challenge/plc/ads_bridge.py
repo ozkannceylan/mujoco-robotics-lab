@@ -114,6 +114,22 @@ INPUT_SYMBOLS: tuple[str, ...] = (
     "GVL_IO.bRequireIntentBind",
     "GVL_IO.nPendingIntentId",
     "GVL_IO.nAckIntentId",
+    "GVL_IO.bLabEnable",
+    "GVL_IO.bCommitReq",
+    "GVL_IO.bResumeUncertain",
+    "GVL_IO.bLiqPulseCmd",
+    "GVL_IO.bLiqPulseEcho",
+    "GVL_IO.nCommitReqId",
+    "GVL_IO.nCommitOutcome",
+    "GVL_IO.nResumeCommitId",
+    "GVL_IO.nHumanDisposition",
+    "GVL_IO.nBoundPoseEpoch",
+    "GVL_IO.nSeenPoseEpoch",
+    "GVL_IO.fPoseShiftM",
+    "GVL_IO.fPoseAgeSec",
+    "GVL_IO.fAuthX",
+    "GVL_IO.fAuthY",
+    "GVL_IO.fAuthZ",
 )
 
 OUTPUT_SYMBOLS: tuple[str, ...] = (
@@ -141,6 +157,10 @@ OUTPUT_SYMBOLS: tuple[str, ...] = (
     "GVL_IO.nAiResetRejectCount",
     "GVL_IO.nLastAcceptedIntentId",
     "GVL_IO.bAutoOverspeedFault",
+    "GVL_IO.bCommitPermit",
+    "GVL_IO.bCommitOpen",
+    "GVL_IO.bCommitUncertain",
+    "GVL_IO.nLastCommitId",
 )
 
 
@@ -193,6 +213,10 @@ class BridgeOutput:
     nAiResetRejectCount: int = 0
     nLastAcceptedIntentId: int = 0
     bAutoOverspeedFault: bool = False
+    bCommitPermit: bool = False
+    bCommitOpen: bool = False
+    bCommitUncertain: bool = False
+    nLastCommitId: int = 0
     stale: bool = False
 
 
@@ -225,6 +249,10 @@ def fail_safe_output() -> BridgeOutput:
         nAiResetRejectCount=0,
         nLastAcceptedIntentId=0,
         bAutoOverspeedFault=False,
+        bCommitPermit=False,
+        bCommitOpen=False,
+        bCommitUncertain=False,
+        nLastCommitId=0,
         stale=True,
     )
 
@@ -427,6 +455,10 @@ class TwinCATADSBridge:
                 nAiResetRejectCount=int(raw["GVL_IO.nAiResetRejectCount"]),
                 nLastAcceptedIntentId=int(raw["GVL_IO.nLastAcceptedIntentId"]),
                 bAutoOverspeedFault=bool(raw["GVL_IO.bAutoOverspeedFault"]),
+                bCommitPermit=bool(raw["GVL_IO.bCommitPermit"]),
+                bCommitOpen=bool(raw["GVL_IO.bCommitOpen"]),
+                bCommitUncertain=bool(raw["GVL_IO.bCommitUncertain"]),
+                nLastCommitId=int(raw["GVL_IO.nLastCommitId"]),
                 stale=False,
             )
         except Exception:

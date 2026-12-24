@@ -648,6 +648,22 @@ struct PlcRequest {
     bool bRequireIntentBind = false;
     int32_t nPendingIntentId = 0;
     int32_t nAckIntentId = 0;
+    bool bLabEnable = false;
+    bool bCommitReq = false;
+    bool bResumeUncertain = false;
+    bool bLiqPulseCmd = false;
+    bool bLiqPulseEcho = false;
+    int32_t nCommitReqId = 0;
+    int32_t nCommitOutcome = 0;
+    int32_t nResumeCommitId = 0;
+    int32_t nHumanDisposition = 0;
+    int32_t nBoundPoseEpoch = 0;
+    int32_t nSeenPoseEpoch = 0;
+    double fPoseShiftM = 0.0;
+    double fPoseAgeSec = 0.0;
+    double fAuthX = 0.0;
+    double fAuthY = 0.0;
+    double fAuthZ = 0.0;
 
     uint32_t crc32 = 0;
 };
@@ -716,7 +732,8 @@ bool is_known_request_key(const std::string& k) {
         "fPlaneOffset", "fPlaneMarginM",
         "bFsoeConnOk", "nFsoeComErr", "fFsoeWatchdogAge", "fFsoeWatchdogMax",
         "bTestPulseEnabled", "bTestPulseCmd", "bTestPulseEcho",
-        "bAiResetRequest", "bRequireIntentBind", "nPendingIntentId", "nAckIntentId"
+        "bAiResetRequest", "bRequireIntentBind", "nPendingIntentId", "nAckIntentId",
+        "bLabEnable", "bCommitReq", "bResumeUncertain", "bLiqPulseCmd", "bLiqPulseEcho", "nCommitReqId", "nCommitOutcome", "nResumeCommitId", "nHumanDisposition", "nBoundPoseEpoch", "nSeenPoseEpoch", "fPoseShiftM", "fPoseAgeSec", "fAuthX", "fAuthY", "fAuthZ"
     };
     for (const char* name : kAllowed) {
         if (k == name) {
@@ -806,6 +823,22 @@ bool parse_plc_request(const std::map<std::string, JsonValue>& obj, PlcRequest& 
     if (!get_opt_bool(obj, "bRequireIntentBind", req.bRequireIntentBind, err)) return false;
     if (!get_opt_dint(obj, "nPendingIntentId", req.nPendingIntentId, err)) return false;
     if (!get_opt_dint(obj, "nAckIntentId", req.nAckIntentId, err)) return false;
+    if (!get_opt_bool(obj, "bLabEnable", req.bLabEnable, err)) return false;
+    if (!get_opt_bool(obj, "bCommitReq", req.bCommitReq, err)) return false;
+    if (!get_opt_bool(obj, "bResumeUncertain", req.bResumeUncertain, err)) return false;
+    if (!get_opt_bool(obj, "bLiqPulseCmd", req.bLiqPulseCmd, err)) return false;
+    if (!get_opt_bool(obj, "bLiqPulseEcho", req.bLiqPulseEcho, err)) return false;
+    if (!get_opt_dint(obj, "nCommitReqId", req.nCommitReqId, err)) return false;
+    if (!get_opt_dint(obj, "nCommitOutcome", req.nCommitOutcome, err)) return false;
+    if (!get_opt_dint(obj, "nResumeCommitId", req.nResumeCommitId, err)) return false;
+    if (!get_opt_dint(obj, "nHumanDisposition", req.nHumanDisposition, err)) return false;
+    if (!get_opt_dint(obj, "nBoundPoseEpoch", req.nBoundPoseEpoch, err)) return false;
+    if (!get_opt_dint(obj, "nSeenPoseEpoch", req.nSeenPoseEpoch, err)) return false;
+    if (!get_opt_double(obj, "fPoseShiftM", req.fPoseShiftM, err)) return false;
+    if (!get_opt_double(obj, "fPoseAgeSec", req.fPoseAgeSec, err)) return false;
+    if (!get_opt_double(obj, "fAuthX", req.fAuthX, err)) return false;
+    if (!get_opt_double(obj, "fAuthY", req.fAuthY, err)) return false;
+    if (!get_opt_double(obj, "fAuthZ", req.fAuthZ, err)) return false;
     return true;
 }
 
@@ -816,6 +849,9 @@ std::string build_response_json(
     int scan_hz,
     bool bAiResetBlocked,
     bool bAutoOverspeedFault,
+    bool bCommitOpen,
+    bool bCommitPermit,
+    bool bCommitUncertain,
     bool bDualChannelFault,
     bool bFsoeFault,
     bool bLatched,
@@ -835,6 +871,7 @@ std::string build_response_json(
     int32_t nAiResetRejectCount,
     uint32_t nFaultCode,
     int32_t nLastAcceptedIntentId,
+    int32_t nLastCommitId,
     int32_t nMode,
     int32_t nRejectReason
 ) {
@@ -842,6 +879,9 @@ std::string build_response_json(
     std::ostringstream oss;
     oss << "{\"bAiResetBlocked\":" << (bAiResetBlocked ? "true" : "false")
         << ",\"bAutoOverspeedFault\":" << (bAutoOverspeedFault ? "true" : "false")
+        << ",\"bCommitOpen\":" << (bCommitOpen ? "true" : "false")
+        << ",\"bCommitPermit\":" << (bCommitPermit ? "true" : "false")
+        << ",\"bCommitUncertain\":" << (bCommitUncertain ? "true" : "false")
         << ",\"bDualChannelFault\":" << (bDualChannelFault ? "true" : "false")
         << ",\"bFsoeFault\":" << (bFsoeFault ? "true" : "false")
         << ",\"bLatched\":" << (bLatched ? "true" : "false")
@@ -864,6 +904,7 @@ std::string build_response_json(
         << ",\"nAiResetRejectCount\":" << nAiResetRejectCount
         << ",\"nFaultCode\":" << nFaultCode
         << ",\"nLastAcceptedIntentId\":" << nLastAcceptedIntentId
+        << ",\"nLastCommitId\":" << nLastCommitId
         << ",\"nMode\":" << nMode
         << ",\"nRejectReason\":" << nRejectReason
         << ",\"ok\":" << (ok ? "true" : "false")
@@ -888,6 +929,9 @@ std::string build_failsafe_error_response(int64_t seq, int scan_hz, const std::s
         scan_hz,
         false,  // bAiResetBlocked
         false,  // bAutoOverspeedFault
+        false,
+        false,
+        false,
         false,  // bDualChannelFault
         false,  // bFsoeFault
         true,   // bLatched
@@ -907,6 +951,7 @@ std::string build_failsafe_error_response(int64_t seq, int scan_hz, const std::s
         0,      // nAiResetRejectCount
         0,      // nFaultCode
         0,      // nLastAcceptedIntentId
+        0,
         0,      // nMode: HOLD
         0       // nRejectReason
     );
@@ -1270,6 +1315,22 @@ int main(int argc, char** argv) {
         strucpp::BREQUIREINTENTBIND.write(req.bRequireIntentBind);
         strucpp::NPENDINGINTENTID.write(req.nPendingIntentId);
         strucpp::NACKINTENTID.write(req.nAckIntentId);
+        strucpp::BLABENABLE.write(req.bLabEnable);
+        strucpp::BCOMMITREQ.write(req.bCommitReq);
+        strucpp::BRESUMEUNCERTAIN.write(req.bResumeUncertain);
+        strucpp::BLIQPULSECMD.write(req.bLiqPulseCmd);
+        strucpp::BLIQPULSEECHO.write(req.bLiqPulseEcho);
+        strucpp::NCOMMITREQID.write(req.nCommitReqId);
+        strucpp::NCOMMITOUTCOME.write(req.nCommitOutcome);
+        strucpp::NRESUMECOMMITID.write(req.nResumeCommitId);
+        strucpp::NHUMANDISPOSITION.write(req.nHumanDisposition);
+        strucpp::NBOUNDPOSEEPOCH.write(req.nBoundPoseEpoch);
+        strucpp::NSEENPOSEEPOCH.write(req.nSeenPoseEpoch);
+        strucpp::FPOSESHIFTM.write(req.fPoseShiftM);
+        strucpp::FPOSEAGESEC.write(req.fPoseAgeSec);
+        strucpp::FAUTHX.write(req.fAuthX);
+        strucpp::FAUTHY.write(req.fAuthY);
+        strucpp::FAUTHZ.write(req.fAuthZ);
 
         // Exactly one MAIN scan per accepted request.
         plc_main.run();
@@ -1281,6 +1342,9 @@ int main(int argc, char** argv) {
             scan_hz,
             static_cast<bool>(strucpp::BAIRESETBLOCKED.read()),
             static_cast<bool>(strucpp::BAUTOOVERSPEEDFAULT.read()),
+            static_cast<bool>(strucpp::BCOMMITOPEN.read()),
+            static_cast<bool>(strucpp::BCOMMITPERMIT.read()),
+            static_cast<bool>(strucpp::BCOMMITUNCERTAIN.read()),
             static_cast<bool>(strucpp::BDUALCHANNELFAULT.read()),
             static_cast<bool>(strucpp::BFSOEFAULT.read()),
             static_cast<bool>(strucpp::BLATCHED.read()),
@@ -1300,6 +1364,7 @@ int main(int argc, char** argv) {
             static_cast<int32_t>(strucpp::NAIRESETREJECTCOUNT.read()),
             static_cast<uint32_t>(strucpp::NFAULTCODE.read()),
             static_cast<int32_t>(strucpp::NLASTACCEPTEDINTENTID.read()),
+            static_cast<int32_t>(strucpp::NLASTCOMMITID.read()),
             static_cast<int32_t>(strucpp::NMODE.read()),
             static_cast<int32_t>(strucpp::NREJECTREASON.read())
         );

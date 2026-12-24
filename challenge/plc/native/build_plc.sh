@@ -114,7 +114,7 @@ if [[ ! -f "$RUNTIME_INC/iec_types.hpp" ]]; then
     exit 1
 fi
 
-for st_file in GVL_IO.st FB_ESTOP1.st FB_SpeedAndSensorMonitor.st MAIN.st; do
+for st_file in GVL_IO.st FB_ESTOP1.st FB_SpeedAndSensorMonitor.st FB_CommitGuard.st MAIN.st; do
     if [[ ! -f "$ST_DIR/$st_file" ]]; then
         echo "Error: missing ST source file: $ST_DIR/$st_file" >&2
         exit 1
@@ -131,6 +131,7 @@ echo "Runtime headers: $RUNTIME_INC"
     "$ST_DIR/GVL_IO.st" \
     "$ST_DIR/FB_ESTOP1.st" \
     "$ST_DIR/FB_SpeedAndSensorMonitor.st" \
+    "$ST_DIR/FB_CommitGuard.st" \
     "$ST_DIR/MAIN.st" \
     -o "$BUILD_DIR/gen.cpp"
 

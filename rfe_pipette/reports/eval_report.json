@@ -1,0 +1,1587 @@
+{
+  "protocol_id": "serial_dilution_row_a_v1",
+  "git_sha": "373880c",
+  "trials": 20,
+  "seed": 0,
+  "position_noise_half_width_m": 0.012,
+  "correct_steps": 340,
+  "total_steps": 340,
+  "correct_step_share": 1.0,
+  "collision_count": 0,
+  "peak_applied_force_n": 4.573511708660873,
+  "peak_demand_force_n": 4.573511708660873,
+  "max_abs_volume_error_ul": 0.0,
+  "targets": {
+    "correct_step_share_at_least": 0.9,
+    "collision_count_at_most": 0,
+    "peak_applied_force_n_below": 18.0
+  },
+  "targets_met": {
+    "correct_step_share": true,
+    "collision_count": true,
+    "peak_applied_force_n": true
+  },
+  "all_targets_met": true,
+  "per_trial": [
+    {
+      "trial": 0,
+      "offsets_m": {
+        "plate": [
+          0.0032870804957149027,
+          -0.0055251188696671125
+        ],
+        "rack": [
+          -0.011016635425531328,
+          -0.011603336747315302
+        ],
+        "reservoir": [
+          0.0075184857408065395,
+          0.009906133854665322
+        ]
+      },
+      "correct_steps": 17,
+      "total_steps": 17,
+      "correct_step_share": 1.0,
+      "collision_count": 0,
+      "peak_applied_force_n": 4.137294361275459,
+      "peak_demand_force_n": 4.137294361275459,
+      "min_manipulability": 0.08081820410445245,
+      "clamp_events": 0,
+      "sim_time_s": 88.3019999999756,
+      "error": null,
+      "failed_steps": [],
+      "volumes": {
+        "A1": {
+          "volume_ul": 100.0,
+          "expected_ul": 100.0,
+          "abs_error_ul": 0.0,
+          "concentration": 1.0,
+          "expected_concentration": 1.0,
+          "abs_conc_error": 0.0
+        },
+        "A2": {
+          "volume_ul": 100.0,
+          "expected_ul": 100.0,
+          "abs_error_ul": 0.0,
+          "concentration": 0.5,
+          "expected_concentration": 0.5,
+          "abs_conc_error": 0.0
+        },
+        "A3": {
+          "volume_ul": 100.0,
+          "expected_ul": 100.0,
+          "abs_error_ul": 0.0,
+          "concentration": 0.25,
+          "expected_concentration": 0.25,
+          "abs_conc_error": 0.0
+        },
+        "A4": {
+          "volume_ul": 100.0,
+          "expected_ul": 100.0,
+          "abs_error_ul": 0.0,
+          "concentration": 0.125,
+          "expected_concentration": 0.125,
+          "abs_conc_error": 0.0
+        },
+        "A5": {
+          "volume_ul": 100.0,
+          "expected_ul": 100.0,
+          "abs_error_ul": 0.0,
+          "concentration": 0.0625,
+          "expected_concentration": 0.0625,
+          "abs_conc_error": 0.0
+        },
+        "A6": {
+          "volume_ul": 200.0,
+          "expected_ul": 200.0,
+          "abs_error_ul": 0.0,
+          "concentration": 0.03125,
+          "expected_concentration": 0.03125,
+          "abs_conc_error": 0.0
+        }
+      }
+    },
+    {
+      "trial": 1,
+      "offsets_m": {
+        "plate": [
+          -0.010643988910717458,
+          -0.004154025895851317
+        ],
+        "rack": [
+          -0.010803564910243242,
+          -0.0052481659577681816
+        ],
+        "reservoir": [
+          0.007820300939458055,
+          0.002615459592699038
+        ]
+      },
+      "correct_steps": 17,
+      "total_steps": 17,
+      "correct_step_share": 1.0,
+      "collision_count": 0,
+      "peak_applied_force_n": 4.24981095479083,
+      "peak_demand_force_n": 4.24981095479083,
+      "min_manipulability": 0.08070797897127396,
+      "clamp_events": 0,
+      "sim_time_s": 88.24999999997573,
+      "error": null,
+      "failed_steps": [],
+      "volumes": {
+        "A1": {
+          "volume_ul": 100.0,
+          "expected_ul": 100.0,
+          "abs_error_ul": 0.0,
+          "concentration": 1.0,
+          "expected_concentration": 1.0,
+          "abs_conc_error": 0.0
+        },
+        "A2": {
+          "volume_ul": 100.0,
+          "expected_ul": 100.0,
+          "abs_error_ul": 0.0,
+          "concentration": 0.5,
+          "expected_concentration": 0.5,
+          "abs_conc_error": 0.0
+        },
+        "A3": {
+          "volume_ul": 100.0,
+          "expected_ul": 100.0,
+          "abs_error_ul": 0.0,
+          "concentration": 0.25,
+          "expected_concentration": 0.25,
+          "abs_conc_error": 0.0
+        },
+        "A4": {
+          "volume_ul": 100.0,
+          "expected_ul": 100.0,
+          "abs_error_ul": 0.0,
+          "concentration": 0.125,
+          "expected_concentration": 0.125,
+          "abs_conc_error": 0.0
+        },
+        "A5": {
+          "volume_ul": 100.0,
+          "expected_ul": 100.0,
+          "abs_error_ul": 0.0,
+          "concentration": 0.0625,
+          "expected_concentration": 0.0625,
+          "abs_conc_error": 0.0
+        },
+        "A6": {
+          "volume_ul": 200.0,
+          "expected_ul": 200.0,
+          "abs_error_ul": 0.0,
+          "concentration": 0.03125,
+          "expected_concentration": 0.03125,
+          "abs_conc_error": 0.0
+        }
+      }
+    },
+    {
+      "trial": 2,
+      "offsets_m": {
+        "plate": [
+          -0.0003023209796880668,
+          -0.0076981615844779125
+        ],
+        "rack": [
+          0.009854747593918491,
+          0.011806955590323649
+        ],
+        "reservoir": [
+          -0.0086678687120543,
+          -0.007605866523616536
+        ]
+      },
+      "correct_steps": 17,
+      "total_steps": 17,
+      "correct_step_share": 1.0,
+      "collision_count": 0,
+      "peak_applied_force_n": 4.56628507087135,
+      "peak_demand_force_n": 4.56628507087135,
+      "min_manipulability": 0.08170261559634755,
+      "clamp_events": 0,
+      "sim_time_s": 87.04599999997853,
+      "error": null,
+      "failed_steps": [],
+      "volumes": {
+        "A1": {
+          "volume_ul": 100.0,
+          "expected_ul": 100.0,
+          "abs_error_ul": 0.0,
+          "concentration": 1.0,
+          "expected_concentration": 1.0,
+          "abs_conc_error": 0.0
+        },
+        "A2": {
+          "volume_ul": 100.0,
+          "expected_ul": 100.0,
+          "abs_error_ul": 0.0,
+          "concentration": 0.5,
+          "expected_concentration": 0.5,
+          "abs_conc_error": 0.0
+        },
+        "A3": {
+          "volume_ul": 100.0,
+          "expected_ul": 100.0,
+          "abs_error_ul": 0.0,
+          "concentration": 0.25,
+          "expected_concentration": 0.25,
+          "abs_conc_error": 0.0
+        },
+        "A4": {
+          "volume_ul": 100.0,
+          "expected_ul": 100.0,
+          "abs_error_ul": 0.0,
+          "concentration": 0.125,
+          "expected_concentration": 0.125,
+          "abs_conc_error": 0.0
+        },
+        "A5": {
+          "volume_ul": 100.0,
+          "expected_ul": 100.0,
+          "abs_error_ul": 0.0,
+          "concentration": 0.0625,
+          "expected_concentration": 0.0625,
+          "abs_conc_error": 0.0
+        },
+        "A6": {
+          "volume_ul": 200.0,
+          "expected_ul": 200.0,
+          "abs_error_ul": 0.0,
+          "concentration": 0.03125,
+          "expected_concentration": 0.03125,
+          "abs_conc_error": 0.0
+        }
+      }
+    },
+    {
+      "trial": 3,
+      "offsets_m": {
+        "plate": [
+          -0.008148392176085756,
+          -0.009121262144350693
+        ],
+        "rack": [
+          0.007687969721546478,
+          -0.00858458588862646
+        ],
+        "reservoir": [
+          -0.0038272885969046627,
+          -0.010917600399734419
+        ]
+      },
+      "correct_steps": 17,
+      "total_steps": 17,
+      "correct_step_share": 1.0,
+      "collision_count": 0,
+      "peak_applied_force_n": 4.573511708660873,
+      "peak_demand_force_n": 4.573511708660873,
+      "min_manipulability": 0.07779557046923727,
+      "clamp_events": 0,
+      "sim_time_s": 87.50199999997747,
+      "error": null,
+      "failed_steps": [],
+      "volumes": {
+        "A1": {
+          "volume_ul": 100.0,
+          "expected_ul": 100.0,
+          "abs_error_ul": 0.0,
+          "concentration": 1.0,
+          "expected_concentration": 1.0,
+          "abs_conc_error": 0.0
+        },
+        "A2": {
+          "volume_ul": 100.0,
+          "expected_ul": 100.0,
+          "abs_error_ul": 0.0,
+          "concentration": 0.5,
+          "expected_concentration": 0.5,
+          "abs_conc_error": 0.0
+        },
+        "A3": {
+          "volume_ul": 100.0,
+          "expected_ul": 100.0,
+          "abs_error_ul": 0.0,
+          "concentration": 0.25,
+          "expected_concentration": 0.25,
+          "abs_conc_error": 0.0
+        },
+        "A4": {
+          "volume_ul": 100.0,
+          "expected_ul": 100.0,
+          "abs_error_ul": 0.0,
+          "concentration": 0.125,
+          "expected_concentration": 0.125,
+          "abs_conc_error": 0.0
+        },
+        "A5": {
+          "volume_ul": 100.0,
+          "expected_ul": 100.0,
+          "abs_error_ul": 0.0,
+          "concentration": 0.0625,
+          "expected_concentration": 0.0625,
+          "abs_conc_error": 0.0
+        },
+        "A6": {
+          "volume_ul": 200.0,
+          "expected_ul": 200.0,
+          "abs_error_ul": 0.0,
+          "concentration": 0.03125,
+          "expected_concentration": 0.03125,
+          "abs_conc_error": 0.0
+        }
+      }
+    },
+    {
+      "trial": 4,
+      "offsets_m": {
+        "plate": [
+          -0.008904023738798394,
+          -0.0057624189722098006
+        ],
+        "rack": [
+          -8.8707113178918e-05,
+          -0.007160150600966146
+        ],
+        "reservoir": [
+          0.006017441748917683,
+          0.0022109429786608594
+        ]
+      },
+      "correct_steps": 17,
+      "total_steps": 17,
+      "correct_step_share": 1.0,
+      "collision_count": 0,
+      "peak_applied_force_n": 4.267003380495507,
+      "peak_demand_force_n": 4.267003380495507,
+      "min_manipulability": 0.08022102372582132,
+      "clamp_events": 0,
+      "sim_time_s": 87.8779999999766,
+      "error": null,
+      "failed_steps": [],
+      "volumes": {
+        "A1": {
+          "volume_ul": 100.0,
+          "expected_ul": 100.0,
+          "abs_error_ul": 0.0,
+          "concentration": 1.0,
+          "expected_concentration": 1.0,
+          "abs_conc_error": 0.0
+        },
+        "A2": {
+          "volume_ul": 100.0,
+          "expected_ul": 100.0,
+          "abs_error_ul": 0.0,
+          "concentration": 0.5,
+          "expected_concentration": 0.5,
+          "abs_conc_error": 0.0
+        },
+        "A3": {
+          "volume_ul": 100.0,
+          "expected_ul": 100.0,
+          "abs_error_ul": 0.0,
+          "concentration": 0.25,
+          "expected_concentration": 0.25,
+          "abs_conc_error": 0.0
+        },
+        "A4": {
+          "volume_ul": 100.0,
+          "expected_ul": 100.0,
+          "abs_error_ul": 0.0,
+          "concentration": 0.125,
+          "expected_concentration": 0.125,
+          "abs_conc_error": 0.0
+        },
+        "A5": {
+          "volume_ul": 100.0,
+          "expected_ul": 100.0,
+          "abs_error_ul": 0.0,
+          "concentration": 0.0625,
+          "expected_concentration": 0.0625,
+          "abs_conc_error": 0.0
+        },
+        "A6": {
+          "volume_ul": 200.0,
+          "expected_ul": 200.0,
+          "abs_error_ul": 0.0,
+          "concentration": 0.03125,
+          "expected_concentration": 0.03125,
+          "abs_conc_error": 0.0
+        }
+      }
+    },
+    {
+      "trial": 5,
+      "offsets_m": {
+        "plate": [
+          -0.005453480349490944,
+          -0.008043032212605716
+        ],
+        "rack": [
+          0.006212424277597151,
+          0.002327537783928812
+        ],
+        "reservoir": [
+          0.006554368210103755,
+          0.011326888676435248
+        ]
+      },
+      "correct_steps": 17,
+      "total_steps": 17,
+      "correct_step_share": 1.0,
+      "collision_count": 0,
+      "peak_applied_force_n": 4.12434652018,
+      "peak_demand_force_n": 4.12434652018,
+      "min_manipulability": 0.08337583630079845,
+      "clamp_events": 0,
+      "sim_time_s": 87.50599999997746,
+      "error": null,
+      "failed_steps": [],
+      "volumes": {
+        "A1": {
+          "volume_ul": 100.0,
+          "expected_ul": 100.0,
+          "abs_error_ul": 0.0,
+          "concentration": 1.0,
+          "expected_concentration": 1.0,
+          "abs_conc_error": 0.0
+        },
+        "A2": {
+          "volume_ul": 100.0,
+          "expected_ul": 100.0,
+          "abs_error_ul": 0.0,
+          "concentration": 0.5,
+          "expected_concentration": 0.5,
+          "abs_conc_error": 0.0
+        },
+        "A3": {
+          "volume_ul": 100.0,
+          "expected_ul": 100.0,
+          "abs_error_ul": 0.0,
+          "concentration": 0.25,
+          "expected_concentration": 0.25,
+          "abs_conc_error": 0.0
+        },
+        "A4": {
+          "volume_ul": 100.0,
+          "expected_ul": 100.0,
+          "abs_error_ul": 0.0,
+          "concentration": 0.125,
+          "expected_concentration": 0.125,
+          "abs_conc_error": 0.0
+        },
+        "A5": {
+          "volume_ul": 100.0,
+          "expected_ul": 100.0,
+          "abs_error_ul": 0.0,
+          "concentration": 0.0625,
+          "expected_concentration": 0.0625,
+          "abs_conc_error": 0.0
+        },
+        "A6": {
+          "volume_ul": 200.0,
+          "expected_ul": 200.0,
+          "abs_error_ul": 0.0,
+          "concentration": 0.03125,
+          "expected_concentration": 0.03125,
+          "abs_conc_error": 0.0
+        }
+      }
+    },
+    {
+      "trial": 6,
+      "offsets_m": {
+        "plate": [
+          -0.006582476614348886,
+          -0.008599743765905648
+        ],
+        "rack": [
+          0.0012027520081542096,
+          -0.000403255351657663
+        ],
+        "reservoir": [
+          -0.009127952355064667,
+          0.010398944312179272
+        ]
+      },
+      "correct_steps": 17,
+      "total_steps": 17,
+      "correct_step_share": 1.0,
+      "collision_count": 0,
+      "peak_applied_force_n": 4.278883735785616,
+      "peak_demand_force_n": 4.278883735785616,
+      "min_manipulability": 0.08292476119210286,
+      "clamp_events": 0,
+      "sim_time_s": 87.3599999999778,
+      "error": null,
+      "failed_steps": [],
+      "volumes": {
+        "A1": {
+          "volume_ul": 100.0,
+          "expected_ul": 100.0,
+          "abs_error_ul": 0.0,
+          "concentration": 1.0,
+          "expected_concentration": 1.0,
+          "abs_conc_error": 0.0
+        },
+        "A2": {
+          "volume_ul": 100.0,
+          "expected_ul": 100.0,
+          "abs_error_ul": 0.0,
+          "concentration": 0.5,
+          "expected_concentration": 0.5,
+          "abs_conc_error": 0.0
+        },
+        "A3": {
+          "volume_ul": 100.0,
+          "expected_ul": 100.0,
+          "abs_error_ul": 0.0,
+          "concentration": 0.25,
+          "expected_concentration": 0.25,
+          "abs_conc_error": 0.0
+        },
+        "A4": {
+          "volume_ul": 100.0,
+          "expected_ul": 100.0,
+          "abs_error_ul": 0.0,
+          "concentration": 0.125,
+          "expected_concentration": 0.125,
+          "abs_conc_error": 0.0
+        },
+        "A5": {
+          "volume_ul": 100.0,
+          "expected_ul": 100.0,
+          "abs_error_ul": 0.0,
+          "concentration": 0.0625,
+          "expected_concentration": 0.0625,
+          "abs_conc_error": 0.0
+        },
+        "A6": {
+          "volume_ul": 200.0,
+          "expected_ul": 200.0,
+          "abs_error_ul": 0.0,
+          "concentration": 0.03125,
+          "expected_concentration": 0.03125,
+          "abs_conc_error": 0.0
+        }
+      }
+    },
+    {
+      "trial": 7,
+      "offsets_m": {
+        "plate": [
+          0.002109640065775145,
+          0.0008359546471424836
+        ],
+        "rack": [
+          0.008442974554600389,
+          0.008585572125515226
+        ],
+        "reservoir": [
+          0.010274106706141806,
+          0.011696658697811335
+        ]
+      },
+      "correct_steps": 17,
+      "total_steps": 17,
+      "correct_step_share": 1.0,
+      "collision_count": 0,
+      "peak_applied_force_n": 4.084892802901464,
+      "peak_demand_force_n": 4.084892802901464,
+      "min_manipulability": 0.08454414599185874,
+      "clamp_events": 0,
+      "sim_time_s": 87.42199999997766,
+      "error": null,
+      "failed_steps": [],
+      "volumes": {
+        "A1": {
+          "volume_ul": 100.0,
+          "expected_ul": 100.0,
+          "abs_error_ul": 0.0,
+          "concentration": 1.0,
+          "expected_concentration": 1.0,
+          "abs_conc_error": 0.0
+        },
+        "A2": {
+          "volume_ul": 100.0,
+          "expected_ul": 100.0,
+          "abs_error_ul": 0.0,
+          "concentration": 0.5,
+          "expected_concentration": 0.5,
+          "abs_conc_error": 0.0
+        },
+        "A3": {
+          "volume_ul": 100.0,
+          "expected_ul": 100.0,
+          "abs_error_ul": 0.0,
+          "concentration": 0.25,
+          "expected_concentration": 0.25,
+          "abs_conc_error": 0.0
+        },
+        "A4": {
+          "volume_ul": 100.0,
+          "expected_ul": 100.0,
+          "abs_error_ul": 0.0,
+          "concentration": 0.125,
+          "expected_concentration": 0.125,
+          "abs_conc_error": 0.0
+        },
+        "A5": {
+          "volume_ul": 100.0,
+          "expected_ul": 100.0,
+          "abs_error_ul": 0.0,
+          "concentration": 0.0625,
+          "expected_concentration": 0.0625,
+          "abs_conc_error": 0.0
+        },
+        "A6": {
+          "volume_ul": 200.0,
+          "expected_ul": 200.0,
+          "abs_error_ul": 0.0,
+          "concentration": 0.03125,
+          "expected_concentration": 0.03125,
+          "abs_conc_error": 0.0
+        }
+      }
+    },
+    {
+      "trial": 8,
+      "offsets_m": {
+        "plate": [
+          -0.003316095747720618,
+          0.004107564428430511
+        ],
+        "rack": [
+          0.005034955245710217,
+          -0.0026901859089438207
+        ],
+        "reservoir": [
+          -0.0056129668321164925,
+          0.008043015586122207
+        ]
+      },
+      "correct_steps": 17,
+      "total_steps": 17,
+      "correct_step_share": 1.0,
+      "collision_count": 0,
+      "peak_applied_force_n": 4.284626961847536,
+      "peak_demand_force_n": 4.284626961847536,
+      "min_manipulability": 0.08203883914713377,
+      "clamp_events": 0,
+      "sim_time_s": 87.33999999997785,
+      "error": null,
+      "failed_steps": [],
+      "volumes": {
+        "A1": {
+          "volume_ul": 100.0,
+          "expected_ul": 100.0,
+          "abs_error_ul": 0.0,
+          "concentration": 1.0,
+          "expected_concentration": 1.0,
+          "abs_conc_error": 0.0
+        },
+        "A2": {
+          "volume_ul": 100.0,
+          "expected_ul": 100.0,
+          "abs_error_ul": 0.0,
+          "concentration": 0.5,
+          "expected_concentration": 0.5,
+          "abs_conc_error": 0.0
+        },
+        "A3": {
+          "volume_ul": 100.0,
+          "expected_ul": 100.0,
+          "abs_error_ul": 0.0,
+          "concentration": 0.25,
+          "expected_concentration": 0.25,
+          "abs_conc_error": 0.0
+        },
+        "A4": {
+          "volume_ul": 100.0,
+          "expected_ul": 100.0,
+          "abs_error_ul": 0.0,
+          "concentration": 0.125,
+          "expected_concentration": 0.125,
+          "abs_conc_error": 0.0
+        },
+        "A5": {
+          "volume_ul": 100.0,
+          "expected_ul": 100.0,
+          "abs_error_ul": 0.0,
+          "concentration": 0.0625,
+          "expected_concentration": 0.0625,
+          "abs_conc_error": 0.0
+        },
+        "A6": {
+          "volume_ul": 200.0,
+          "expected_ul": 200.0,
+          "abs_error_ul": 0.0,
+          "concentration": 0.03125,
+          "expected_concentration": 0.03125,
+          "abs_conc_error": 0.0
+        }
+      }
+    },
+    {
+      "trial": 9,
+      "offsets_m": {
+        "plate": [
+          0.011806654192736365,
+          0.000643261846364868
+        ],
+        "rack": [
+          0.005136975478164319,
+          0.0061054544793488034
+        ],
+        "reservoir": [
+          0.0046720030336219395,
+          0.00492736845089806
+        ]
+      },
+      "correct_steps": 17,
+      "total_steps": 17,
+      "correct_step_share": 1.0,
+      "collision_count": 0,
+      "peak_applied_force_n": 4.243745185542249,
+      "peak_demand_force_n": 4.243745185542249,
+      "min_manipulability": 0.08298555506452013,
+      "clamp_events": 0,
+      "sim_time_s": 87.4919999999775,
+      "error": null,
+      "failed_steps": [],
+      "volumes": {
+        "A1": {
+          "volume_ul": 100.0,
+          "expected_ul": 100.0,
+          "abs_error_ul": 0.0,
+          "concentration": 1.0,
+          "expected_concentration": 1.0,
+          "abs_conc_error": 0.0
+        },
+        "A2": {
+          "volume_ul": 100.0,
+          "expected_ul": 100.0,
+          "abs_error_ul": 0.0,
+          "concentration": 0.5,
+          "expected_concentration": 0.5,
+          "abs_conc_error": 0.0
+        },
+        "A3": {
+          "volume_ul": 100.0,
+          "expected_ul": 100.0,
+          "abs_error_ul": 0.0,
+          "concentration": 0.25,
+          "expected_concentration": 0.25,
+          "abs_conc_error": 0.0
+        },
+        "A4": {
+          "volume_ul": 100.0,
+          "expected_ul": 100.0,
+          "abs_error_ul": 0.0,
+          "concentration": 0.125,
+          "expected_concentration": 0.125,
+          "abs_conc_error": 0.0
+        },
+        "A5": {
+          "volume_ul": 100.0,
+          "expected_ul": 100.0,
+          "abs_error_ul": 0.0,
+          "concentration": 0.0625,
+          "expected_concentration": 0.0625,
+          "abs_conc_error": 0.0
+        },
+        "A6": {
+          "volume_ul": 200.0,
+          "expected_ul": 200.0,
+          "abs_error_ul": 0.0,
+          "concentration": 0.03125,
+          "expected_concentration": 0.03125,
+          "abs_conc_error": 0.0
+        }
+      }
+    },
+    {
+      "trial": 10,
+      "offsets_m": {
+        "plate": [
+          -0.0058162057303336265,
+          -0.01162906180958147
+        ],
+        "rack": [
+          -0.0051252290387016255,
+          0.005061535673653774
+        ],
+        "reservoir": [
+          -0.002609509849618521,
+          -0.002093133402800153
+        ]
+      },
+      "correct_steps": 17,
+      "total_steps": 17,
+      "correct_step_share": 1.0,
+      "collision_count": 0,
+      "peak_applied_force_n": 4.416198004794893,
+      "peak_demand_force_n": 4.416198004794893,
+      "min_manipulability": 0.08163798286476438,
+      "clamp_events": 0,
+      "sim_time_s": 87.73799999997692,
+      "error": null,
+      "failed_steps": [],
+      "volumes": {
+        "A1": {
+          "volume_ul": 100.0,
+          "expected_ul": 100.0,
+          "abs_error_ul": 0.0,
+          "concentration": 1.0,
+          "expected_concentration": 1.0,
+          "abs_conc_error": 0.0
+        },
+        "A2": {
+          "volume_ul": 100.0,
+          "expected_ul": 100.0,
+          "abs_error_ul": 0.0,
+          "concentration": 0.5,
+          "expected_concentration": 0.5,
+          "abs_conc_error": 0.0
+        },
+        "A3": {
+          "volume_ul": 100.0,
+          "expected_ul": 100.0,
+          "abs_error_ul": 0.0,
+          "concentration": 0.25,
+          "expected_concentration": 0.25,
+          "abs_conc_error": 0.0
+        },
+        "A4": {
+          "volume_ul": 100.0,
+          "expected_ul": 100.0,
+          "abs_error_ul": 0.0,
+          "concentration": 0.125,
+          "expected_concentration": 0.125,
+          "abs_conc_error": 0.0
+        },
+        "A5": {
+          "volume_ul": 100.0,
+          "expected_ul": 100.0,
+          "abs_error_ul": 0.0,
+          "concentration": 0.0625,
+          "expected_concentration": 0.0625,
+          "abs_conc_error": 0.0
+        },
+        "A6": {
+          "volume_ul": 200.0,
+          "expected_ul": 200.0,
+          "abs_error_ul": 0.0,
+          "concentration": 0.03125,
+          "expected_concentration": 0.03125,
+          "abs_conc_error": 0.0
+        }
+      }
+    },
+    {
+      "trial": 11,
+      "offsets_m": {
+        "plate": [
+          -0.004622466023167573,
+          0.009439132740653569
+        ],
+        "rack": [
+          -0.011701638089087384,
+          0.003111112536306594
+        ],
+        "reservoir": [
+          0.0032136507230844796,
+          -0.0030085938571910217
+        ]
+      },
+      "correct_steps": 17,
+      "total_steps": 17,
+      "correct_step_share": 1.0,
+      "collision_count": 0,
+      "peak_applied_force_n": 4.379770887840206,
+      "peak_demand_force_n": 4.379770887840206,
+      "min_manipulability": 0.08115714871479428,
+      "clamp_events": 0,
+      "sim_time_s": 88.10199999997607,
+      "error": null,
+      "failed_steps": [],
+      "volumes": {
+        "A1": {
+          "volume_ul": 100.0,
+          "expected_ul": 100.0,
+          "abs_error_ul": 0.0,
+          "concentration": 1.0,
+          "expected_concentration": 1.0,
+          "abs_conc_error": 0.0
+        },
+        "A2": {
+          "volume_ul": 100.0,
+          "expected_ul": 100.0,
+          "abs_error_ul": 0.0,
+          "concentration": 0.5,
+          "expected_concentration": 0.5,
+          "abs_conc_error": 0.0
+        },
+        "A3": {
+          "volume_ul": 100.0,
+          "expected_ul": 100.0,
+          "abs_error_ul": 0.0,
+          "concentration": 0.25,
+          "expected_concentration": 0.25,
+          "abs_conc_error": 0.0
+        },
+        "A4": {
+          "volume_ul": 100.0,
+          "expected_ul": 100.0,
+          "abs_error_ul": 0.0,
+          "concentration": 0.125,
+          "expected_concentration": 0.125,
+          "abs_conc_error": 0.0
+        },
+        "A5": {
+          "volume_ul": 100.0,
+          "expected_ul": 100.0,
+          "abs_error_ul": 0.0,
+          "concentration": 0.0625,
+          "expected_concentration": 0.0625,
+          "abs_conc_error": 0.0
+        },
+        "A6": {
+          "volume_ul": 200.0,
+          "expected_ul": 200.0,
+          "abs_error_ul": 0.0,
+          "concentration": 0.03125,
+          "expected_concentration": 0.03125,
+          "abs_conc_error": 0.0
+        }
+      }
+    },
+    {
+      "trial": 12,
+      "offsets_m": {
+        "plate": [
+          -0.007269396702670551,
+          0.0014346385721089854
+        ],
+        "rack": [
+          -0.011695268696014916,
+          -0.011062667648879957
+        ],
+        "reservoir": [
+          0.002464862838174006,
+          0.002573841165459093
+        ]
+      },
+      "correct_steps": 17,
+      "total_steps": 17,
+      "correct_step_share": 1.0,
+      "collision_count": 0,
+      "peak_applied_force_n": 4.296123522343828,
+      "peak_demand_force_n": 4.296123522343828,
+      "min_manipulability": 0.07976095396932857,
+      "clamp_events": 0,
+      "sim_time_s": 88.22599999997578,
+      "error": null,
+      "failed_steps": [],
+      "volumes": {
+        "A1": {
+          "volume_ul": 100.0,
+          "expected_ul": 100.0,
+          "abs_error_ul": 0.0,
+          "concentration": 1.0,
+          "expected_concentration": 1.0,
+          "abs_conc_error": 0.0
+        },
+        "A2": {
+          "volume_ul": 100.0,
+          "expected_ul": 100.0,
+          "abs_error_ul": 0.0,
+          "concentration": 0.5,
+          "expected_concentration": 0.5,
+          "abs_conc_error": 0.0
+        },
+        "A3": {
+          "volume_ul": 100.0,
+          "expected_ul": 100.0,
+          "abs_error_ul": 0.0,
+          "concentration": 0.25,
+          "expected_concentration": 0.25,
+          "abs_conc_error": 0.0
+        },
+        "A4": {
+          "volume_ul": 100.0,
+          "expected_ul": 100.0,
+          "abs_error_ul": 0.0,
+          "concentration": 0.125,
+          "expected_concentration": 0.125,
+          "abs_conc_error": 0.0
+        },
+        "A5": {
+          "volume_ul": 100.0,
+          "expected_ul": 100.0,
+          "abs_error_ul": 0.0,
+          "concentration": 0.0625,
+          "expected_concentration": 0.0625,
+          "abs_conc_error": 0.0
+        },
+        "A6": {
+          "volume_ul": 200.0,
+          "expected_ul": 200.0,
+          "abs_error_ul": 0.0,
+          "concentration": 0.03125,
+          "expected_concentration": 0.03125,
+          "abs_conc_error": 0.0
+        }
+      }
+    },
+    {
+      "trial": 13,
+      "offsets_m": {
+        "plate": [
+          0.005523771072605408,
+          -0.00844334773619613
+        ],
+        "rack": [
+          0.0017740372767380656,
+          0.0021373516933911596
+        ],
+        "reservoir": [
+          0.0057765675874903374,
+          -0.006859036906671471
+        ]
+      },
+      "correct_steps": 17,
+      "total_steps": 17,
+      "correct_step_share": 1.0,
+      "collision_count": 0,
+      "peak_applied_force_n": 4.409332820926506,
+      "peak_demand_force_n": 4.409332820926506,
+      "min_manipulability": 0.08025849469603813,
+      "clamp_events": 0,
+      "sim_time_s": 87.76799999997685,
+      "error": null,
+      "failed_steps": [],
+      "volumes": {
+        "A1": {
+          "volume_ul": 100.0,
+          "expected_ul": 100.0,
+          "abs_error_ul": 0.0,
+          "concentration": 1.0,
+          "expected_concentration": 1.0,
+          "abs_conc_error": 0.0
+        },
+        "A2": {
+          "volume_ul": 100.0,
+          "expected_ul": 100.0,
+          "abs_error_ul": 0.0,
+          "concentration": 0.5,
+          "expected_concentration": 0.5,
+          "abs_conc_error": 0.0
+        },
+        "A3": {
+          "volume_ul": 100.0,
+          "expected_ul": 100.0,
+          "abs_error_ul": 0.0,
+          "concentration": 0.25,
+          "expected_concentration": 0.25,
+          "abs_conc_error": 0.0
+        },
+        "A4": {
+          "volume_ul": 100.0,
+          "expected_ul": 100.0,
+          "abs_error_ul": 0.0,
+          "concentration": 0.125,
+          "expected_concentration": 0.125,
+          "abs_conc_error": 0.0
+        },
+        "A5": {
+          "volume_ul": 100.0,
+          "expected_ul": 100.0,
+          "abs_error_ul": 0.0,
+          "concentration": 0.0625,
+          "expected_concentration": 0.0625,
+          "abs_conc_error": 0.0
+        },
+        "A6": {
+          "volume_ul": 200.0,
+          "expected_ul": 200.0,
+          "abs_error_ul": 0.0,
+          "concentration": 0.03125,
+          "expected_concentration": 0.03125,
+          "abs_conc_error": 0.0
+        }
+      }
+    },
+    {
+      "trial": 14,
+      "offsets_m": {
+        "plate": [
+          -0.0036748113518596977,
+          -0.0006558749769659013
+        ],
+        "rack": [
+          -0.009313484894984644,
+          0.00036928613751829355
+        ],
+        "reservoir": [
+          0.008113210937703005,
+          0.003225516382047435
+        ]
+      },
+      "correct_steps": 17,
+      "total_steps": 17,
+      "correct_step_share": 1.0,
+      "collision_count": 0,
+      "peak_applied_force_n": 4.237365126555776,
+      "peak_demand_force_n": 4.237365126555776,
+      "min_manipulability": 0.08176578380665203,
+      "clamp_events": 0,
+      "sim_time_s": 88.131999999976,
+      "error": null,
+      "failed_steps": [],
+      "volumes": {
+        "A1": {
+          "volume_ul": 100.0,
+          "expected_ul": 100.0,
+          "abs_error_ul": 0.0,
+          "concentration": 1.0,
+          "expected_concentration": 1.0,
+          "abs_conc_error": 0.0
+        },
+        "A2": {
+          "volume_ul": 100.0,
+          "expected_ul": 100.0,
+          "abs_error_ul": 0.0,
+          "concentration": 0.5,
+          "expected_concentration": 0.5,
+          "abs_conc_error": 0.0
+        },
+        "A3": {
+          "volume_ul": 100.0,
+          "expected_ul": 100.0,
+          "abs_error_ul": 0.0,
+          "concentration": 0.25,
+          "expected_concentration": 0.25,
+          "abs_conc_error": 0.0
+        },
+        "A4": {
+          "volume_ul": 100.0,
+          "expected_ul": 100.0,
+          "abs_error_ul": 0.0,
+          "concentration": 0.125,
+          "expected_concentration": 0.125,
+          "abs_conc_error": 0.0
+        },
+        "A5": {
+          "volume_ul": 100.0,
+          "expected_ul": 100.0,
+          "abs_error_ul": 0.0,
+          "concentration": 0.0625,
+          "expected_concentration": 0.0625,
+          "abs_conc_error": 0.0
+        },
+        "A6": {
+          "volume_ul": 200.0,
+          "expected_ul": 200.0,
+          "abs_error_ul": 0.0,
+          "concentration": 0.03125,
+          "expected_concentration": 0.03125,
+          "abs_conc_error": 0.0
+        }
+      }
+    },
+    {
+      "trial": 15,
+      "offsets_m": {
+        "plate": [
+          -0.0044250267453084255,
+          0.011643508338586551
+        ],
+        "rack": [
+          -0.003751661724969541,
+          0.00846556426138994
+        ],
+        "reservoir": [
+          -0.005965687243073817,
+          -0.002609757306029123
+        ]
+      },
+      "correct_steps": 17,
+      "total_steps": 17,
+      "correct_step_share": 1.0,
+      "collision_count": 0,
+      "peak_applied_force_n": 4.458998578068132,
+      "peak_demand_force_n": 4.458998578068132,
+      "min_manipulability": 0.08210311729886113,
+      "clamp_events": 0,
+      "sim_time_s": 87.55399999997735,
+      "error": null,
+      "failed_steps": [],
+      "volumes": {
+        "A1": {
+          "volume_ul": 100.0,
+          "expected_ul": 100.0,
+          "abs_error_ul": 0.0,
+          "concentration": 1.0,
+          "expected_concentration": 1.0,
+          "abs_conc_error": 0.0
+        },
+        "A2": {
+          "volume_ul": 100.0,
+          "expected_ul": 100.0,
+          "abs_error_ul": 0.0,
+          "concentration": 0.5,
+          "expected_concentration": 0.5,
+          "abs_conc_error": 0.0
+        },
+        "A3": {
+          "volume_ul": 100.0,
+          "expected_ul": 100.0,
+          "abs_error_ul": 0.0,
+          "concentration": 0.25,
+          "expected_concentration": 0.25,
+          "abs_conc_error": 0.0
+        },
+        "A4": {
+          "volume_ul": 100.0,
+          "expected_ul": 100.0,
+          "abs_error_ul": 0.0,
+          "concentration": 0.125,
+          "expected_concentration": 0.125,
+          "abs_conc_error": 0.0
+        },
+        "A5": {
+          "volume_ul": 100.0,
+          "expected_ul": 100.0,
+          "abs_error_ul": 0.0,
+          "concentration": 0.0625,
+          "expected_concentration": 0.0625,
+          "abs_conc_error": 0.0
+        },
+        "A6": {
+          "volume_ul": 200.0,
+          "expected_ul": 200.0,
+          "abs_error_ul": 0.0,
+          "concentration": 0.03125,
+          "expected_concentration": 0.03125,
+          "abs_conc_error": 0.0
+        }
+      }
+    },
+    {
+      "trial": 16,
+      "offsets_m": {
+        "plate": [
+          -0.0012569453250994376,
+          -0.005575209026807711
+        ],
+        "rack": [
+          -0.00808273369768549,
+          -0.0036589714554952617
+        ],
+        "reservoir": [
+          0.00978146336256859,
+          0.008846906779454999
+        ]
+      },
+      "correct_steps": 17,
+      "total_steps": 17,
+      "correct_step_share": 1.0,
+      "collision_count": 0,
+      "peak_applied_force_n": 4.132163053630892,
+      "peak_demand_force_n": 4.132163053630892,
+      "min_manipulability": 0.08199852819258613,
+      "clamp_events": 0,
+      "sim_time_s": 88.15199999997596,
+      "error": null,
+      "failed_steps": [],
+      "volumes": {
+        "A1": {
+          "volume_ul": 100.0,
+          "expected_ul": 100.0,
+          "abs_error_ul": 0.0,
+          "concentration": 1.0,
+          "expected_concentration": 1.0,
+          "abs_conc_error": 0.0
+        },
+        "A2": {
+          "volume_ul": 100.0,
+          "expected_ul": 100.0,
+          "abs_error_ul": 0.0,
+          "concentration": 0.5,
+          "expected_concentration": 0.5,
+          "abs_conc_error": 0.0
+        },
+        "A3": {
+          "volume_ul": 100.0,
+          "expected_ul": 100.0,
+          "abs_error_ul": 0.0,
+          "concentration": 0.25,
+          "expected_concentration": 0.25,
+          "abs_conc_error": 0.0
+        },
+        "A4": {
+          "volume_ul": 100.0,
+          "expected_ul": 100.0,
+          "abs_error_ul": 0.0,
+          "concentration": 0.125,
+          "expected_concentration": 0.125,
+          "abs_conc_error": 0.0
+        },
+        "A5": {
+          "volume_ul": 100.0,
+          "expected_ul": 100.0,
+          "abs_error_ul": 0.0,
+          "concentration": 0.0625,
+          "expected_concentration": 0.0625,
+          "abs_conc_error": 0.0
+        },
+        "A6": {
+          "volume_ul": 200.0,
+          "expected_ul": 200.0,
+          "abs_error_ul": 0.0,
+          "concentration": 0.03125,
+          "expected_concentration": 0.03125,
+          "abs_conc_error": 0.0
+        }
+      }
+    },
+    {
+      "trial": 17,
+      "offsets_m": {
+        "plate": [
+          0.006230990437127763,
+          -0.004060636567998814
+        ],
+        "rack": [
+          0.0030916404827310805,
+          -0.009736586401270344
+        ],
+        "reservoir": [
+          0.010027190964538697,
+          -0.011417198213770801
+        ]
+      },
+      "correct_steps": 17,
+      "total_steps": 17,
+      "correct_step_share": 1.0,
+      "collision_count": 0,
+      "peak_applied_force_n": 4.439869761862213,
+      "peak_demand_force_n": 4.439869761862213,
+      "min_manipulability": 0.07748305809437717,
+      "clamp_events": 0,
+      "sim_time_s": 88.0019999999763,
+      "error": null,
+      "failed_steps": [],
+      "volumes": {
+        "A1": {
+          "volume_ul": 100.0,
+          "expected_ul": 100.0,
+          "abs_error_ul": 0.0,
+          "concentration": 1.0,
+          "expected_concentration": 1.0,
+          "abs_conc_error": 0.0
+        },
+        "A2": {
+          "volume_ul": 100.0,
+          "expected_ul": 100.0,
+          "abs_error_ul": 0.0,
+          "concentration": 0.5,
+          "expected_concentration": 0.5,
+          "abs_conc_error": 0.0
+        },
+        "A3": {
+          "volume_ul": 100.0,
+          "expected_ul": 100.0,
+          "abs_error_ul": 0.0,
+          "concentration": 0.25,
+          "expected_concentration": 0.25,
+          "abs_conc_error": 0.0
+        },
+        "A4": {
+          "volume_ul": 100.0,
+          "expected_ul": 100.0,
+          "abs_error_ul": 0.0,
+          "concentration": 0.125,
+          "expected_concentration": 0.125,
+          "abs_conc_error": 0.0
+        },
+        "A5": {
+          "volume_ul": 100.0,
+          "expected_ul": 100.0,
+          "abs_error_ul": 0.0,
+          "concentration": 0.0625,
+          "expected_concentration": 0.0625,
+          "abs_conc_error": 0.0
+        },
+        "A6": {
+          "volume_ul": 200.0,
+          "expected_ul": 200.0,
+          "abs_error_ul": 0.0,
+          "concentration": 0.03125,
+          "expected_concentration": 0.03125,
+          "abs_conc_error": 0.0
+        }
+      }
+    },
+    {
+      "trial": 18,
+      "offsets_m": {
+        "plate": [
+          0.009505564641646203,
+          0.006239326476614515
+        ],
+        "rack": [
+          0.010491190369359762,
+          -0.0061125354406882096
+        ],
+        "reservoir": [
+          -0.005123729520513912,
+          -0.00903293910025581
+        ]
+      },
+      "correct_steps": 17,
+      "total_steps": 17,
+      "correct_step_share": 1.0,
+      "collision_count": 0,
+      "peak_applied_force_n": 4.554071135034705,
+      "peak_demand_force_n": 4.554071135034705,
+      "min_manipulability": 0.0785120015657811,
+      "clamp_events": 0,
+      "sim_time_s": 87.33799999997785,
+      "error": null,
+      "failed_steps": [],
+      "volumes": {
+        "A1": {
+          "volume_ul": 100.0,
+          "expected_ul": 100.0,
+          "abs_error_ul": 0.0,
+          "concentration": 1.0,
+          "expected_concentration": 1.0,
+          "abs_conc_error": 0.0
+        },
+        "A2": {
+          "volume_ul": 100.0,
+          "expected_ul": 100.0,
+          "abs_error_ul": 0.0,
+          "concentration": 0.5,
+          "expected_concentration": 0.5,
+          "abs_conc_error": 0.0
+        },
+        "A3": {
+          "volume_ul": 100.0,
+          "expected_ul": 100.0,
+          "abs_error_ul": 0.0,
+          "concentration": 0.25,
+          "expected_concentration": 0.25,
+          "abs_conc_error": 0.0
+        },
+        "A4": {
+          "volume_ul": 100.0,
+          "expected_ul": 100.0,
+          "abs_error_ul": 0.0,
+          "concentration": 0.125,
+          "expected_concentration": 0.125,
+          "abs_conc_error": 0.0
+        },
+        "A5": {
+          "volume_ul": 100.0,
+          "expected_ul": 100.0,
+          "abs_error_ul": 0.0,
+          "concentration": 0.0625,
+          "expected_concentration": 0.0625,
+          "abs_conc_error": 0.0
+        },
+        "A6": {
+          "volume_ul": 200.0,
+          "expected_ul": 200.0,
+          "abs_error_ul": 0.0,
+          "concentration": 0.03125,
+          "expected_concentration": 0.03125,
+          "abs_conc_error": 0.0
+        }
+      }
+    },
+    {
+      "trial": 19,
+      "offsets_m": {
+        "plate": [
+          0.010796222130675041,
+          0.004589754525788994
+        ],
+        "rack": [
+          -0.011877825335828459,
+          -0.006385303474986188
+        ],
+        "reservoir": [
+          -0.009770994140305422,
+          0.005873701567084978
+        ]
+      },
+      "correct_steps": 17,
+      "total_steps": 17,
+      "correct_step_share": 1.0,
+      "collision_count": 0,
+      "peak_applied_force_n": 4.359983329641532,
+      "peak_demand_force_n": 4.359983329641532,
+      "min_manipulability": 0.0812487595668101,
+      "clamp_events": 0,
+      "sim_time_s": 87.88799999997657,
+      "error": null,
+      "failed_steps": [],
+      "volumes": {
+        "A1": {
+          "volume_ul": 100.0,
+          "expected_ul": 100.0,
+          "abs_error_ul": 0.0,
+          "concentration": 1.0,
+          "expected_concentration": 1.0,
+          "abs_conc_error": 0.0
+        },
+        "A2": {
+          "volume_ul": 100.0,
+          "expected_ul": 100.0,
+          "abs_error_ul": 0.0,
+          "concentration": 0.5,
+          "expected_concentration": 0.5,
+          "abs_conc_error": 0.0
+        },
+        "A3": {
+          "volume_ul": 100.0,
+          "expected_ul": 100.0,
+          "abs_error_ul": 0.0,
+          "concentration": 0.25,
+          "expected_concentration": 0.25,
+          "abs_conc_error": 0.0
+        },
+        "A4": {
+          "volume_ul": 100.0,
+          "expected_ul": 100.0,
+          "abs_error_ul": 0.0,
+          "concentration": 0.125,
+          "expected_concentration": 0.125,
+          "abs_conc_error": 0.0
+        },
+        "A5": {
+          "volume_ul": 100.0,
+          "expected_ul": 100.0,
+          "abs_error_ul": 0.0,
+          "concentration": 0.0625,
+          "expected_concentration": 0.0625,
+          "abs_conc_error": 0.0
+        },
+        "A6": {
+          "volume_ul": 200.0,
+          "expected_ul": 200.0,
+          "abs_error_ul": 0.0,
+          "concentration": 0.03125,
+          "expected_concentration": 0.03125,
+          "abs_conc_error": 0.0
+        }
+      }
+    }
+  ]
+}

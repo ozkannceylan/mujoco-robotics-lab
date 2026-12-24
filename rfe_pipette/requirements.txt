@@ -1,0 +1,6 @@
+mujoco>=3.2
+numpy>=1.24
+pillow>=10
+imageio>=2.34
+imageio-ffmpeg>=0.5
+pydantic>=2

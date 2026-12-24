@@ -26,6 +26,7 @@ VAR_GLOBAL CONSTANT
     cRejReplayOrNoSeq    : DINT := 5;
     cRejAiResetForbidden : DINT := 6;
     cRejIntentMismatch   : DINT := 7;
+    cRejNoDisposition    : DINT := 8;
 END_VAR
 
 VAR_GLOBAL
@@ -113,6 +114,23 @@ VAR_GLOBAL
     nPendingIntentId    : DINT  := 0;        (* pending recovery intent ID *)
     nAckIntentId        : DINT  := 0;        (* operator ack intent ID *)
 
+    bLabEnable : BOOL := FALSE;
+    bCommitReq : BOOL := FALSE;
+    bResumeUncertain : BOOL := FALSE;
+    bLiqPulseCmd : BOOL := FALSE;
+    bLiqPulseEcho : BOOL := FALSE;
+    nCommitReqId : DINT := 0;
+    nCommitOutcome : DINT := 0;
+    nResumeCommitId : DINT := 0;
+    nHumanDisposition : DINT := 0;
+    nBoundPoseEpoch : DINT := 0;
+    nSeenPoseEpoch : DINT := 0;
+    fPoseShiftM : LREAL := 0.0;
+    fPoseAgeSec : LREAL := 0.0;
+    fAuthX : LREAL := 0.0;
+    fAuthY : LREAL := 0.0;
+    fAuthZ : LREAL := 0.0;
+
     (* ---- Outputs written once per scan by MAIN ---- *)
     eState              : DINT  := 0;        (* current gate FSM state *)
     nMode               : DINT  := 0;        (* 0=HOLD, 1=SLOW, 2=FULL *)
@@ -149,4 +167,8 @@ VAR_GLOBAL
     nAiResetRejectCount   : DINT  := 0;      (* AI reset reject counter *)
     nLastAcceptedIntentId : DINT  := 0;      (* last accepted intent ID *)
     bAutoOverspeedFault   : BOOL  := FALSE;  (* auto TCP > 1.5 m/s fault *)
+    bCommitPermit : BOOL := FALSE;
+    bCommitOpen : BOOL := FALSE;
+    bCommitUncertain : BOOL := FALSE;
+    nLastCommitId : DINT := 0;
 END_VAR

@@ -1,0 +1,537 @@
+{
+  "provenance": {
+    "git_sha": "1760512 (from run log)",
+    "source_file": "results/brain_v2/reflect_eval.json",
+    "source_file_mtime_utc": "2026-12-12T19:03:07Z",
+    "started_at": "2026-12-11 09:52:13 CET (from run.log)",
+    "finished_at": "2026-12-12 20:03:07 CET (from run_12dec.out)",
+    "run_segments": [
+      {
+        "log": "run.log",
+        "git_sha": "1760512",
+        "started_at": "2026-12-11 09:52:13 CET",
+        "finished_at": "2026-12-11 10:38:00 CET",
+        "exit": 1
+      },
+      {
+        "log": "run_12dec.out",
+        "git_sha": "1760512",
+        "started_at": "2026-12-12 19:39:14 CET",
+        "finished_at": "2026-12-12 20:03:07 CET",
+        "exit": 0
+      }
+    ],
+    "rebuilt_at": "2026-12-14T17:21:21Z"
+  },
+  "mode": "live",
+  "llm": {
+    "provider": "ollama",
+    "model": "deepseek-v4-pro:cloud"
+  },
+  "vlm": {
+    "provider": "gemini",
+    "chain": [
+      "gemini-3.6-flash",
+      "gemini-3.7-flash",
+      "gemini-3.8-flash",
+      "gemini-3.5-flash",
+      "gemini-3-flash-preview",
+      "gemini-3.5-flash-lite",
+      "gemini-flash-lite-latest"
+    ],
+    "calls_by_model": {
+      "gemini-3.6-flash": 1,
+      "gemini-3.7-flash": 3,
+      "gemini-3.8-flash": 2,
+      "gemini-3-flash-preview": 9,
+      "gemini-3.5-flash-lite": 11,
+      "gemini-flash-lite-latest": 177
+    },
+    "retries": 29
+  },
+  "seed": 0,
+  "position_noise_half_width_m": 0.012,
+  "max_retries": 2,
+  "wall_s_reported": 1432.5,
+  "wrist_checks": {
+    "total_checks": 403,
+    "live_checks": 388,
+    "stub_checks": 15,
+    "by_model": {
+      "gemini-flash-lite-latest": 208,
+      "gemini-3.5-flash-lite": 166,
+      "offline-stub (fallback)": 15,
+      "gemini-3-flash-preview": 9,
+      "gemini-3.7-flash": 2,
+      "gemini-3.8-flash": 2,
+      "gemini-3.5-flash": 1
+    },
+    "by_tier": {
+      "flash": 14,
+      "flash-lite": 374,
+      "offline-stub": 15
+    },
+    "live_share_by_tier": {
+      "flash": 0.0361,
+      "flash-lite": 0.9639
+    },
+    "total_trials": 32,
+    "live_only_trials": 29,
+    "stub_trials": 3,
+    "stub_trial_indices": [
+      17,
+      18,
+      19
+    ]
+  },
+  "well_reads_combined": {
+    "total_dispense_checks": 165,
+    "total_well_reads": {
+      "k": 990,
+      "n": 990,
+      "rate": 1.0,
+      "ci95": null,
+      "independent": false,
+      "note": "well reads are clustered within trials (not independent); binomial CI omitted"
+    },
+    "non_vlm_dispense_checks": 55,
+    "non_vlm_dispense_share": 0.3333,
+    "by_source": {
+      "vlm-discs": {
+        "dispense_checks": 110,
+        "dispense_check_share": 0.6667,
+        "well_reads": {
+          "k": 660,
+          "n": 660,
+          "rate": 1.0,
+          "ci95": null,
+          "independent": false,
+          "note": "well reads are clustered within trials (not independent); binomial CI omitted"
+        }
+      },
+      "wrist-colour-crosscheck": {
+        "dispense_checks": 47,
+        "dispense_check_share": 0.2848,
+        "well_reads": {
+          "k": 282,
+          "n": 282,
+          "rate": 1.0,
+          "ci95": null,
+          "independent": false,
+          "note": "well reads are clustered within trials (not independent); binomial CI omitted"
+        }
+      },
+      "offline-stub": {
+        "dispense_checks": 8,
+        "dispense_check_share": 0.0485,
+        "well_reads": {
+          "k": 48,
+          "n": 48,
+          "rate": 1.0,
+          "ci95": null,
+          "independent": false,
+          "note": "well reads are clustered within trials (not independent); binomial CI omitted"
+        }
+      }
+    }
+  },
+  "nominal": {
+    "trials": {
+      "k": 16,
+      "n": 20,
+      "rate": 0.8,
+      "ci95": [
+        0.5634,
+        0.9427
+      ]
+    },
+    "trials_live_only": {
+      "k": 13,
+      "n": 17,
+      "rate": 0.7647,
+      "ci95": [
+        0.501,
+        0.9319
+      ]
+    },
+    "trials_halted": {
+      "k": 4,
+      "n": 20,
+      "rate": 0.2,
+      "ci95": [
+        0.0573,
+        0.4366
+      ]
+    },
+    "trials_halted_live_only": {
+      "k": 4,
+      "n": 17,
+      "rate": 0.2353,
+      "ci95": [
+        0.0681,
+        0.499
+      ]
+    },
+    "trials_with_false_alarm": {
+      "k": 12,
+      "n": 20,
+      "rate": 0.6,
+      "ci95": [
+        0.3605,
+        0.8088
+      ]
+    },
+    "trials_with_false_alarm_live_only": {
+      "k": 10,
+      "n": 17,
+      "rate": 0.5882,
+      "ci95": [
+        0.3292,
+        0.8156
+      ]
+    },
+    "real_recoveries": 0,
+    "false_alarm_retries": 11,
+    "halts": 4,
+    "checks": 238,
+    "live_checks": 223,
+    "stub_checks": 15,
+    "stub_trial_indices": [
+      17,
+      18,
+      19
+    ],
+    "false_alarm_checks": {
+      "k": 26,
+      "n": 238,
+      "rate": 0.1092,
+      "ci95": null,
+      "independent": false,
+      "note": "checks are clustered within trials (not independent); binomial CI omitted"
+    },
+    "false_alarm_checks_live_only": {
+      "k": 26,
+      "n": 223,
+      "rate": 0.1166,
+      "ci95": null,
+      "independent": false,
+      "note": "live checks are clustered within trials (not independent); binomial CI omitted"
+    },
+    "false_alarm_checks_live_only_trials": {
+      "k": 23,
+      "n": 196,
+      "rate": 0.1173,
+      "ci95": null,
+      "independent": false,
+      "note": "checks in live-only trials are clustered within trials (not independent); binomial CI omitted"
+    },
+    "checks_by_model": {
+      "gemini-3.5-flash-lite": 157,
+      "gemini-flash-lite-latest": 65,
+      "offline-stub (fallback)": 15,
+      "gemini-3.5-flash": 1
+    },
+    "checks_by_tier": {
+      "flash": 1,
+      "flash-lite": 222,
+      "offline-stub": 15
+    },
+    "steps": {
+      "k": 370,
+      "n": 450,
+      "rate": 0.8222,
+      "ci95": null,
+      "independent": false,
+      "note": "steps are clustered within trials (not independent); binomial CI omitted"
+    },
+    "steps_live_only_trials": {
+      "k": 299,
+      "n": 379,
+      "rate": 0.7889,
+      "ci95": null,
+      "independent": false,
+      "note": "steps are clustered within trials (not independent); binomial CI omitted"
+    },
+    "well_reads": {
+      "total_dispense_checks": 96,
+      "total_well_reads": {
+        "k": 576,
+        "n": 576,
+        "rate": 1.0,
+        "ci95": null,
+        "independent": false,
+        "note": "well reads are clustered within trials (not independent); binomial CI omitted"
+      },
+      "non_vlm_dispense_checks": 34,
+      "non_vlm_dispense_share": 0.3542,
+      "by_source": {
+        "vlm-discs": {
+          "dispense_checks": 62,
+          "dispense_check_share": 0.6458,
+          "well_reads": {
+            "k": 372,
+            "n": 372,
+            "rate": 1.0,
+            "ci95": null,
+            "independent": false,
+            "note": "well reads are clustered within trials (not independent); binomial CI omitted"
+          }
+        },
+        "wrist-colour-crosscheck": {
+          "dispense_checks": 26,
+          "dispense_check_share": 0.2708,
+          "well_reads": {
+            "k": 156,
+            "n": 156,
+            "rate": 1.0,
+            "ci95": null,
+            "independent": false,
+            "note": "well reads are clustered within trials (not independent); binomial CI omitted"
+          }
+        },
+        "offline-stub": {
+          "dispense_checks": 8,
+          "dispense_check_share": 0.0833,
+          "well_reads": {
+            "k": 48,
+            "n": 48,
+            "rate": 1.0,
+            "ci95": null,
+            "independent": false,
+            "note": "well reads are clustered within trials (not independent); binomial CI omitted"
+          }
+        }
+      }
+    },
+    "collisions": 0,
+    "peak_force_n": 3.818,
+    "vlm_plate_error_mm_mean": 0.68
+  },
+  "faults": {
+    "injected": 12,
+    "injected_live_only": 12,
+    "caught_first_check": {
+      "k": 11,
+      "n": 12,
+      "rate": 0.9167,
+      "ci95": [
+        0.6152,
+        0.9979
+      ]
+    },
+    "caught_with_matching_reason": {
+      "k": 10,
+      "n": 12,
+      "rate": 0.8333,
+      "ci95": [
+        0.5159,
+        0.9791
+      ]
+    },
+    "recovered_trials": {
+      "k": 10,
+      "n": 12,
+      "rate": 0.8333,
+      "ci95": [
+        0.5159,
+        0.9791
+      ]
+    },
+    "caught_first_check_live_only": {
+      "k": 11,
+      "n": 12,
+      "rate": 0.9167,
+      "ci95": [
+        0.6152,
+        0.9979
+      ]
+    },
+    "caught_with_matching_reason_live_only": {
+      "k": 10,
+      "n": 12,
+      "rate": 0.8333,
+      "ci95": [
+        0.5159,
+        0.9791
+      ]
+    },
+    "recovered_trials_live_only": {
+      "k": 10,
+      "n": 12,
+      "rate": 0.8333,
+      "ci95": [
+        0.5159,
+        0.9791
+      ]
+    },
+    "by_kind": {
+      "tip_miss": {
+        "caught": {
+          "k": 4,
+          "n": 4,
+          "rate": 1.0,
+          "ci95": [
+            0.3976,
+            1.0
+          ]
+        },
+        "caught_with_matching_reason": {
+          "k": 4,
+          "n": 4,
+          "rate": 1.0,
+          "ci95": [
+            0.3976,
+            1.0
+          ]
+        },
+        "recovered": {
+          "k": 4,
+          "n": 4,
+          "rate": 1.0,
+          "ci95": [
+            0.3976,
+            1.0
+          ]
+        }
+      },
+      "dry_aspirate": {
+        "caught": {
+          "k": 3,
+          "n": 4,
+          "rate": 0.75,
+          "ci95": [
+            0.1941,
+            0.9937
+          ]
+        },
+        "caught_with_matching_reason": {
+          "k": 2,
+          "n": 4,
+          "rate": 0.5,
+          "ci95": [
+            0.0676,
+            0.9324
+          ]
+        },
+        "recovered": {
+          "k": 2,
+          "n": 4,
+          "rate": 0.5,
+          "ci95": [
+            0.0676,
+            0.9324
+          ]
+        }
+      },
+      "dispense_high": {
+        "caught": {
+          "k": 4,
+          "n": 4,
+          "rate": 1.0,
+          "ci95": [
+            0.3976,
+            1.0
+          ]
+        },
+        "caught_with_matching_reason": {
+          "k": 4,
+          "n": 4,
+          "rate": 1.0,
+          "ci95": [
+            0.3976,
+            1.0
+          ]
+        },
+        "recovered": {
+          "k": 4,
+          "n": 4,
+          "rate": 1.0,
+          "ci95": [
+            0.3976,
+            1.0
+          ]
+        }
+      }
+    },
+    "real_recoveries": 10,
+    "false_alarm_retries": 7,
+    "retries": 21,
+    "halts": 1,
+    "false_alarms_in_fault_trials": 8,
+    "checks": 165,
+    "live_checks": 165,
+    "stub_checks": 0,
+    "stub_trial_indices": [],
+    "checks_by_model": {
+      "gemini-flash-lite-latest": 143,
+      "gemini-3-flash-preview": 9,
+      "gemini-3.5-flash-lite": 9,
+      "gemini-3.7-flash": 2,
+      "gemini-3.8-flash": 2
+    },
+    "checks_by_tier": {
+      "flash": 13,
+      "flash-lite": 152
+    },
+    "steps": {
+      "k": 248,
+      "n": 269,
+      "rate": 0.9219,
+      "ci95": null,
+      "independent": false,
+      "note": "steps are clustered within trials (not independent); binomial CI omitted"
+    },
+    "well_reads": {
+      "total_dispense_checks": 69,
+      "total_well_reads": {
+        "k": 414,
+        "n": 414,
+        "rate": 1.0,
+        "ci95": null,
+        "independent": false,
+        "note": "well reads are clustered within trials (not independent); binomial CI omitted"
+      },
+      "non_vlm_dispense_checks": 21,
+      "non_vlm_dispense_share": 0.3043,
+      "by_source": {
+        "vlm-discs": {
+          "dispense_checks": 48,
+          "dispense_check_share": 0.6957,
+          "well_reads": {
+            "k": 288,
+            "n": 288,
+            "rate": 1.0,
+            "ci95": null,
+            "independent": false,
+            "note": "well reads are clustered within trials (not independent); binomial CI omitted"
+          }
+        },
+        "wrist-colour-crosscheck": {
+          "dispense_checks": 21,
+          "dispense_check_share": 0.3043,
+          "well_reads": {
+            "k": 126,
+            "n": 126,
+            "rate": 1.0,
+            "ci95": null,
+            "independent": false,
+            "note": "well reads are clustered within trials (not independent); binomial CI omitted"
+          }
+        },
+        "offline-stub": {
+          "dispense_checks": 0,
+          "dispense_check_share": 0.0,
+          "well_reads": {
+            "k": 0,
+            "n": 0,
+            "rate": 0.0,
+            "ci95": null,
+            "independent": false,
+            "note": "well reads are clustered within trials (not independent); binomial CI omitted"
+          }
+        }
+      }
+    },
+    "collisions": 0
+  }
+}

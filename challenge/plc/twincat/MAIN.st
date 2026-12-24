@@ -18,6 +18,7 @@ END_VAR
 VAR
     fbMonitor    : FB_SpeedAndSensorMonitor;
     fbEstop      : FB_ESTOP1;
+    fbCommit     : FB_CommitGuard;
     (* Cold-start TRUE: a start button held high at startup never starts motion. *)
     bPrevStart   : BOOL := TRUE;
     bWasLatched  : BOOL := FALSE;
@@ -273,6 +274,27 @@ ELSE
                   (fFsoeWatchdogAge > fFsoeWatchdogMax);
 END_IF;
 
+fbCommit(
+    bEnable := bLabEnable, bCommitReq := bCommitReq,
+    nCommitReqId := nCommitReqId, nCommitOutcome := nCommitOutcome,
+    nResumeCommitId := nResumeCommitId, bResumeUncertain := bResumeUncertain,
+    nBoundPoseEpoch := nBoundPoseEpoch, nSeenPoseEpoch := nSeenPoseEpoch,
+    fPoseShiftM := fPoseShiftM, fPoseAgeSec := fPoseAgeSec,
+    fTipX := fTcpX, fTipY := fTcpY, fAuthX := fAuthX, fAuthY := fAuthY,
+    fTipZ := fTcpZ, fAuthZ := fAuthZ,
+    bLiqPulseCmd := bLiqPulseCmd, bLiqPulseEcho := bLiqPulseEcho,
+    bPrevMotionEnable := bMotionEnable,
+    nLastIdIn := nLastCommitId, bOpenIn := bCommitOpen
+);
+nLastCommitId := fbCommit.nLastId;
+bCommitOpen := fbCommit.bOpen;
+IF fbCommit.bUncertainTrip THEN
+    bCommitUncertain := TRUE;
+END_IF;
+IF fbCommit.bParamInvalid THEN
+    bInvalidNewParam := TRUE;
+END_IF;
+
 (* 2. Live world health (never reads latch state); bypass flag is a fault *)
 bBypassBlocked := bBypassRequest;
 bResetOk := fbMonitor.bInputsHealthy AND
@@ -290,7 +312,12 @@ bResetOk := fbMonitor.bInputsHealthy AND
             (NOT bFsoeFault) AND
             (NOT bInvalidNewParam) AND
             (NOT bManualOverspeedFault) AND
-            (NOT bAutoOverspeedFault);
+            (NOT bAutoOverspeedFault) AND
+            (NOT fbCommit.bReplayFault) AND
+            (NOT fbCommit.bUncertainTrip) AND
+            (NOT fbCommit.bPoseFault) AND
+            (NOT fbCommit.bTargetFault) AND
+            (NOT fbCommit.bLiqPulseFault);
 
 (* 3. Latching chain, stuck-button edge guard, AI reset isolation, intent bind *)
 fbEstop(
@@ -303,8 +330,13 @@ fbEstop(
     bAiResetRequest     := bAiResetRequest,
     bRequireIntentBind  := bRequireIntentBind,
     nPendingIntentId    := nPendingIntentId,
-    nAckIntentId        := nAckIntentId
+    nAckIntentId        := nAckIntentId,
+    bNeedDisposition    := bCommitUncertain,
+    nHumanDisposition   := nHumanDisposition
 );
+IF fbEstop.bResetGranted THEN
+    bCommitUncertain := FALSE;
+END_IF;
 
 bStartEdge := bStart AND (NOT bPrevStart);
 bPrevStart := bStart;
@@ -428,11 +460,23 @@ IF bInvalidNewParam THEN nFaultCode := nFaultCode + 1048576; END_IF;
 IF bManualOverspeedFault THEN nFaultCode := nFaultCode + 2097152; END_IF;
 IF fbMonitor.bTestPulseFault THEN nFaultCode := nFaultCode + 4194304; END_IF;
 IF bAutoOverspeedFault THEN nFaultCode := nFaultCode + 8388608; END_IF;
+IF fbCommit.bReplayFault THEN nFaultCode := nFaultCode + 16777216; END_IF;
+IF bCommitUncertain THEN nFaultCode := nFaultCode + 33554432; END_IF;
+IF fbCommit.bPoseFault THEN nFaultCode := nFaultCode + 67108864; END_IF;
+IF fbCommit.bTargetFault THEN nFaultCode := nFaultCode + 134217728; END_IF;
+IF fbCommit.bLiqPulseFault THEN nFaultCode := nFaultCode + 268435456; END_IF;
 
 bPermitFull := bRunPermissive AND (eState = cStateRunning);
 bPermitSlow := bRunPermissive AND (eState = cStateWarnSlow);
 bMotionEnable := bRunPermissive AND
                  ((eState = cStateRunning) OR (eState = cStateWarnSlow));
+
+(* Burn the commit ID before the permit is published. *)
+bCommitPermit := fbCommit.bCandidate AND bMotionEnable;
+IF bCommitPermit THEN
+    nLastCommitId := nCommitReqId;
+    bCommitOpen := TRUE;
+END_IF;
 
 IF bPermitFull AND (NOT bFaultHold) THEN
     nMode := cModeFull;

@@ -1,0 +1,91 @@
+{
+  "cache_key": "d59667c339f975d729d1b12ee7ddf4a991eb861f71f7eabc4f6d085f8e8fdba5",
+  "provider": "mock",
+  "model": "committed-reference",
+  "temperature": 0.0,
+  "plan": {
+    "protocol_id": "serial_dilution_row_a_v1",
+    "schema_version": "1.0",
+    "steps": [
+      {
+        "op": "pick_tip",
+        "tip_id": "T1"
+      },
+      {
+        "op": "move_to",
+        "target": "reservoir"
+      },
+      {
+        "op": "aspirate",
+        "source": "reservoir",
+        "volume_ul": 200
+      },
+      {
+        "op": "move_to",
+        "target": "A1"
+      },
+      {
+        "op": "dispense",
+        "destination": "A1",
+        "volume_ul": 200
+      },
+      {
+        "op": "aspirate",
+        "source": "A1",
+        "volume_ul": 100
+      },
+      {
+        "op": "dispense",
+        "destination": "A2",
+        "volume_ul": 100
+      },
+      {
+        "op": "aspirate",
+        "source": "A2",
+        "volume_ul": 100
+      },
+      {
+        "op": "dispense",
+        "destination": "A3",
+        "volume_ul": 100
+      },
+      {
+        "op": "aspirate",
+        "source": "A3",
+        "volume_ul": 100
+      },
+      {
+        "op": "dispense",
+        "destination": "A4",
+        "volume_ul": 100
+      },
+      {
+        "op": "aspirate",
+        "source": "A4",
+        "volume_ul": 100
+      },
+      {
+        "op": "dispense",
+        "destination": "A5",
+        "volume_ul": 100
+      },
+      {
+        "op": "aspirate",
+        "source": "A5",
+        "volume_ul": 100
+      },
+      {
+        "op": "dispense",
+        "destination": "A6",
+        "volume_ul": 100
+      },
+      {
+        "op": "move_to",
+        "target": "drop"
+      },
+      {
+        "op": "drop_tip"
+      }
+    ]
+  }
+}

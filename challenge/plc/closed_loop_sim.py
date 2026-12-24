@@ -86,6 +86,11 @@ OPTIONAL_BOOL_REQUEST_DEFAULTS: dict[str, bool] = {
     "bTestPulseEcho": False,
     "bAiResetRequest": False,
     "bRequireIntentBind": False,
+    "bLabEnable": False,
+    "bCommitReq": False,
+    "bResumeUncertain": False,
+    "bLiqPulseCmd": False,
+    "bLiqPulseEcho": False,
 }
 
 OPTIONAL_INT_REQUEST_DEFAULTS: dict[str, int] = {
@@ -93,6 +98,12 @@ OPTIONAL_INT_REQUEST_DEFAULTS: dict[str, int] = {
     "nFsoeComErr": 0,
     "nPendingIntentId": 0,
     "nAckIntentId": 0,
+    "nCommitReqId": 0,
+    "nCommitOutcome": 0,
+    "nResumeCommitId": 0,
+    "nHumanDisposition": 0,
+    "nBoundPoseEpoch": 0,
+    "nSeenPoseEpoch": 0,
 }
 
 OPTIONAL_FLOAT_REQUEST_DEFAULTS: dict[str, float] = {
@@ -116,6 +127,11 @@ OPTIONAL_FLOAT_REQUEST_DEFAULTS: dict[str, float] = {
     "fPlaneMarginM": 0.0,
     "fFsoeWatchdogAge": 0.0,
     "fFsoeWatchdogMax": 0.1,
+    "fPoseShiftM": 0.0,
+    "fPoseAgeSec": 0.0,
+    "fAuthX": 0.0,
+    "fAuthY": 0.0,
+    "fAuthZ": 0.0,
 }
 
 REQUIRED_REQUEST_KEYS = frozenset({
@@ -313,6 +329,10 @@ def _build_interpreter_response(
     payload: dict[str, Any] = {
         "bAiResetBlocked": bool(g["bAiResetBlocked"]),
         "bAutoOverspeedFault": bool(g["bAutoOverspeedFault"]),
+        "bCommitOpen": bool(g["bCommitOpen"]),
+        "bCommitPermit": bool(g["bCommitPermit"]),
+        "bCommitUncertain": bool(g["bCommitUncertain"]),
+        "nLastCommitId": int(g["nLastCommitId"]),
         "bDualChannelFault": bool(g["bDualChannelFault"]),
         "bFsoeFault": bool(g["bFsoeFault"]),
         "bLatched": bool(g["bLatched"]),
@@ -352,6 +372,10 @@ def _failsafe_response(seq: int, scan_hz: int, reason: str) -> bytes:
         {
             "bAiResetBlocked": False,
             "bAutoOverspeedFault": False,
+            "bCommitOpen": False,
+            "bCommitPermit": False,
+            "bCommitUncertain": False,
+            "nLastCommitId": 0,
             "bDualChannelFault": False,
             "bFsoeFault": False,
             "bLatched": True,
@@ -841,6 +865,10 @@ class PLCResponse:
     nAiResetRejectCount: int = 0
     nLastAcceptedIntentId: int = 0
     bAutoOverspeedFault: bool = False
+    bCommitPermit: bool = False
+    bCommitOpen: bool = False
+    bCommitUncertain: bool = False
+    nLastCommitId: int = 0
     host_failsafe: bool = False
     error: str = ""
 
@@ -1146,6 +1174,10 @@ class PLCProcessClient:
                 nAiResetRejectCount=opt_int("nAiResetRejectCount", 0),
                 nLastAcceptedIntentId=opt_int("nLastAcceptedIntentId", 0),
                 bAutoOverspeedFault=opt_bool("bAutoOverspeedFault", False),
+                bCommitOpen=opt_bool("bCommitOpen", False),
+                bCommitPermit=opt_bool("bCommitPermit", False),
+                bCommitUncertain=opt_bool("bCommitUncertain", False),
+                nLastCommitId=opt_int("nLastCommitId", 0),
                 host_failsafe=False,
                 error="",
             )

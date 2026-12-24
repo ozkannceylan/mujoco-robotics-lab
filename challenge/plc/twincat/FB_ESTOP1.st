@@ -23,6 +23,8 @@ VAR_INPUT
     bRequireIntentBind  : BOOL;   (* TRUE = require explicit intent ID binding *)
     nPendingIntentId    : DINT;   (* pending recovery intent ID *)
     nAckIntentId        : DINT;   (* operator ack intent ID *)
+    bNeedDisposition    : BOOL;
+    nHumanDisposition   : DINT;
 END_VAR
 VAR_OUTPUT
     bLatched            : BOOL;   (* TRUE until valid human ack edge *)
@@ -80,6 +82,9 @@ ELSIF bLatched THEN
                (nAckIntentId <> nPendingIntentId) OR
                (nAckIntentId <= nLastAcceptedIntentId)) THEN
             nRejectReason := 7;
+        ELSIF bNeedDisposition AND (nHumanDisposition <> 1) AND
+              (nHumanDisposition <> 2) THEN
+            nRejectReason := 8;
         ELSE
             bLatched := FALSE;
             nLastAcceptedSeq := nResetSeq;

@@ -378,6 +378,10 @@ def test_ads_bridge_live_write_list_per_symbol_error_triggers_failsafe() -> None
                 "GVL_IO.nAiResetRejectCount": 0,
                 "GVL_IO.nLastAcceptedIntentId": 0,
                 "GVL_IO.bAutoOverspeedFault": False,
+                "GVL_IO.bCommitPermit": False,
+                "GVL_IO.bCommitOpen": False,
+                "GVL_IO.bCommitUncertain": False,
+                "GVL_IO.nLastCommitId": 0,
             }
 
     inputs = _sample_inputs()
@@ -486,6 +490,10 @@ def test_ads_bridge_read_outputs_missing_key_or_malformed_value_returns_failsafe
         "GVL_IO.nAiResetRejectCount": 0,
         "GVL_IO.nLastAcceptedIntentId": 0,
         "GVL_IO.bAutoOverspeedFault": False,
+        "GVL_IO.bCommitPermit": False,
+        "GVL_IO.bCommitOpen": False,
+        "GVL_IO.bCommitUncertain": False,
+        "GVL_IO.nLastCommitId": 0,
     }
 
     class FakeReadConn:
@@ -507,6 +515,10 @@ def test_ads_bridge_read_outputs_missing_key_or_malformed_value_returns_failsafe
         "GVL_IO.nAiResetRejectCount",
         "GVL_IO.nLastAcceptedIntentId",
         "GVL_IO.bAutoOverspeedFault",
+        "GVL_IO.bCommitPermit",
+        "GVL_IO.bCommitOpen",
+        "GVL_IO.bCommitUncertain",
+        "GVL_IO.nLastCommitId",
     ):
         missing_out = dict(base_outputs)
         missing_out.pop(missing_key)
